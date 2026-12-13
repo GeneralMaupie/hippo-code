@@ -406,6 +406,7 @@ const makeBackgroundCompactionHarness = Effect.fn("makeBackgroundCompactionHarne
     readonly copy: ReadonlyArray<unknown>;
     readonly sourceRevert?: boolean;
     readonly copyHasChild?: boolean;
+    readonly onCopyAbort?: (sessions: Map<string, ReadonlyArray<unknown>>, id: string) => void;
     readonly duringTurn?: boolean;
     readonly onPrompt?: (
       events: ReturnType<typeof asyncEventStream>,
@@ -517,8 +518,9 @@ const makeBackgroundCompactionHarness = Effect.fn("makeBackgroundCompactionHarne
           calls.promptAsync.push(input);
           return { data: true };
         },
-        abort: async () => {
+        abort: async ({ sessionID }: { sessionID: string }) => {
           calls.abort += 1;
+          if (sessionID === copyId) fixture.onCopyAbort?.(sessions, copyId);
           return { data: true };
         },
         children: async ({ sessionID }: { sessionID: string }) => ({
@@ -3768,6 +3770,39 @@ describe("OpenCodeAdapterV2", () => {
       }).pipe(Effect.flip);
       assert.propertyVal(empty, "detail", "OpenCode did not compact the copy");
     }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect.each([false, true])(
+    "retries a failed abort on close only if the fork is unchanged (edited: %s)",
+    (edited) =>
+      Effect.gen(function* () {
+        let attempts = 0;
+        let sessions: Map<string, ReadonlyArray<unknown>> | undefined;
+        const copy = [
+          ...compactedCopy("copy", 4).slice(0, -1),
+          nativeAssistant("summary", [], {
+            summary: true,
+            parentID: "copy-compaction",
+            time: { created: 4 },
+          }),
+        ];
+        yield* Effect.scoped(
+          makeBackgroundCompactionHarness("retry", {
+            source: BACKGROUND_COMPACTION_SOURCE,
+            copy,
+            onCopyAbort: (stored, id) => {
+              sessions = stored;
+              if (++attempts === 1) {
+                if (edited) stored.set(id, [...copy, nativeUser("new", "keep this")]);
+                throw new Error("abort failed");
+              }
+            },
+          }).pipe(Effect.flip),
+        );
+        assert.equal(attempts, edited ? 1 : 2);
+        assert.isTrue(sessions?.has("bg-retry"));
+        assert.equal(sessions?.has("bg-retry-copy"), edited);
+      }).pipe(Effect.provide(layerSession)),
   );
 
   it.effect("moves the thread to the compacted copy with the work done since the cut", () =>
