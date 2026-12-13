@@ -3774,7 +3774,7 @@ describe("OpenCodeAdapterV2", () => {
     }).pipe(Effect.provide(layerSession)),
   );
 
-  it.effect.each(["streaming", "completed", "edited"])(
+  it.effect.each(["streaming", "completed", "edited", "replaced"])(
     "retries a failed abort on close only for our own summary (%s)",
     (outcome) =>
       Effect.gen(function* () {
@@ -3809,13 +3809,22 @@ describe("OpenCodeAdapterV2", () => {
                 }
                 throw new Error("abort failed");
               }
+              if (outcome === "replaced") {
+                stored.set(id, [
+                  ...copy.slice(0, -1),
+                  nativeAssistant("replacement", [], {
+                    summary: true,
+                    parentID: "copy-compaction",
+                  }),
+                ]);
+              }
             },
           }).pipe(Effect.flip),
         );
         const edited = outcome === "edited";
         assert.equal(attempts, edited ? 1 : 2);
         assert.isTrue(sessions?.has("bg-retry"));
-        assert.equal(sessions?.has("bg-retry-copy"), edited);
+        assert.equal(sessions?.has("bg-retry-copy"), edited || outcome === "replaced");
       }).pipe(Effect.provide(layerSession)),
   );
 
