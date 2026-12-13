@@ -10425,7 +10425,7 @@ describe("AcpAdapterV2", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
-  it.live("sends an image to an agent without image prompts as a file path", () =>
+  it.live.each([false, true])("negotiates WAV audio separately from images (%s)", (audio) =>
     Effect.gen(function* () {
       const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const fileSystem = yield* FileSystem.FileSystem;
@@ -10446,6 +10446,19 @@ describe("AcpAdapterV2", () => {
             mockAgentPath,
             wrapRuntime: (runtime) => ({
               ...runtime,
+              start: () =>
+                runtime.start().pipe(
+                  Effect.map((started) => ({
+                    ...started,
+                    initializeResult: {
+                      ...started.initializeResult,
+                      agentCapabilities: {
+                        ...started.initializeResult.agentCapabilities,
+                        promptCapabilities: { audio },
+                      },
+                    },
+                  })),
+                ),
               prompt: (payload, promptOptions) =>
                 Effect.sync(() => void sent.push(payload.prompt)).pipe(
                   Effect.andThen(runtime.prompt(payload, promptOptions)),
@@ -10484,6 +10497,24 @@ describe("AcpAdapterV2", () => {
         screenshotPath,
         Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
       );
+      const bytes = Buffer.from(
+        "524946462600000057415645666d74201000000001000100803e0000007d00000200100064617461020000000000",
+        "hex",
+      );
+      const recording = {
+        type: "file",
+        id: "recording",
+        name: "voice.wav",
+        mimeType: "audio/wav",
+        sizeBytes: bytes.length,
+      } as const;
+      const recordingPath = host.resolveAttachmentPath(recording);
+      if (recordingPath === null) return assert.fail("expected a recording path");
+      yield* fileSystem.writeFile(recordingPath, bytes);
+      const mislabeled = { ...recording, id: "mislabeled", name: "other.wav" };
+      const mislabeledPath = host.resolveAttachmentPath(mislabeled);
+      if (mislabeledPath === null) return assert.fail("expected a mislabeled file path");
+      yield* fileSystem.writeFile(mislabeledPath, Buffer.alloc(bytes.length));
       const base = makeTurnInput({
         threadId,
         providerThread,
@@ -10495,7 +10526,7 @@ describe("AcpAdapterV2", () => {
 
       yield* runtime.startTurn({
         ...base,
-        message: { ...base.message, attachments: [screenshot] },
+        message: { ...base.message, attachments: [screenshot, mislabeled, recording] },
       });
       const terminal = yield* runtime.events.pipe(
         Stream.filter((event) => event.type === "turn.terminal"),
@@ -10506,12 +10537,20 @@ describe("AcpAdapterV2", () => {
       const blocks = sent[0] ?? [];
       assert.deepEqual(
         blocks.filter((block) => block.type !== "text"),
-        [],
+        audio ? [{ type: "audio", mimeType: "audio/wav", data: bytes.toString("base64") }] : [],
       );
-      assert.include(
-        blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n"),
-        `[Attached image "screenshot.png" is saved at: ${screenshotPath}]`,
-      );
+      if (audio) {
+        const index = blocks.findIndex((block) => block.type === "audio");
+        assert.deepEqual(blocks[index - 1], {
+          type: "text",
+          text: `[Audio from ${recordingPath}]`,
+        });
+      }
+      const text = blocks
+        .flatMap((block) => (block.type === "text" ? [block.text] : []))
+        .join("\n");
+      assert.include(text, `[Attached image "screenshot.png" is saved at: ${screenshotPath}]`);
+      assert.include(text, `[Attached file "voice.wav" is saved at: ${recordingPath}]`);
     }).pipe(Effect.provide(layerTest)),
   );
 
