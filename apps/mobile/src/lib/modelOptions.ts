@@ -21,7 +21,6 @@ import {
 import {
   buildExplicitProviderOptionSelectionsFromDescriptors,
   getProviderOptionDescriptors,
-  isStickyModelOption,
 } from "@t3tools/shared/model";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
@@ -299,7 +298,10 @@ export function resolveSelectableModelSelection(
     isProviderEnabledForProject(config, provider, projectId) &&
     provider.installed &&
     provider.auth.status !== "unauthenticated"
-    ? selection
+    ? normalizeSelectionOptions(
+        selection,
+        findSelectedModel(provider, selection.model)?.capabilities ?? null,
+      )
     : null;
 }
 
@@ -352,19 +354,19 @@ export function resolveThreadModelSelection(
 
 // Rows built after a pick on another instance carry no options for the thread's own model.
 export function withStoredThreadModelOptions(
-  selection: ModelSelection,
+  option: ModelOption,
   stored: ModelSelection,
 ): ModelSelection {
-  if (
-    (selection.options?.length ?? 0) > 0 ||
-    !stored.options?.length ||
-    selection.instanceId !== stored.instanceId ||
-    selection.model !== stored.model
-  ) {
-    return selection;
-  }
-  const options = stored.options.filter(isStickyModelOption);
-  return options.length > 0 ? { ...selection, options } : selection;
+  const { selection } = option;
+  const pick =
+    !selection.options?.length &&
+    selection.instanceId === stored.instanceId &&
+    selection.model === stored.model
+      ? stored
+      : selection;
+  return option.providerDriver === "antigravity"
+    ? pick
+    : normalizeSelectionOptions(pick, option.capabilities);
 }
 
 // A config is replaced, never changed, when the server pushes one. Thread screens, drafts and
