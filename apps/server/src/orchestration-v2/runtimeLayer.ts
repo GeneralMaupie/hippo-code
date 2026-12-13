@@ -227,6 +227,7 @@ const layerRunFinalizationServiceProvided = RunFinalizationService.layer.pipe(
 const layerOrchestratorProvided = Orchestrator.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      BackgroundCompactionService.layer,
       layerCheckpointServiceProvided,
       CommandPolicy.layer,
       layerStores,

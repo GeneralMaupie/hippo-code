@@ -535,6 +535,7 @@ const makeBackgroundCompactionHarness = Effect.fn("makeBackgroundCompactionHarne
     providerThread: harness.providerThread,
     modelSelection: harness.modelSelection,
   });
+  assert.isNotNull(prepared);
   sessions.set(sourceId, fixture.source);
   if (!fixture.duringTurn) calls.fork.length = 0;
   return { ...harness, calls, copyId, nativeEvents, prepared, sessions, sourceId };
@@ -3934,6 +3935,32 @@ describe("OpenCodeAdapterV2", () => {
         harness.calls.promptAsync.map((call) => call.sessionID),
         [harness.copyId],
       );
+    }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect("releases only unused compaction forks before the provider disconnects", () =>
+    Effect.gen(function* () {
+      for (const apply of [false, true]) {
+        const harness = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const session = yield* makeBackgroundCompactionHarness("idle", {
+              source: BACKGROUND_COMPACTION_SOURCE,
+              copy: compactedCopy("copy", 4),
+            });
+            if (apply) {
+              const moved = yield* session.runtime.applyPreparedCompaction!({
+                providerThread: session.providerThread,
+                prepared: session.prepared,
+                modelSelection: session.modelSelection,
+              });
+              assert.equal(moved?.nativeThreadRef?.nativeId, session.copyId);
+            }
+            return session;
+          }),
+        );
+        assert.isTrue(harness.sessions.has(harness.sourceId));
+        assert.equal(harness.sessions.has(harness.copyId), apply);
+      }
     }).pipe(Effect.provide(layerSession)),
   );
 
