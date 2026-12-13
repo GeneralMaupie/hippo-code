@@ -13,6 +13,7 @@ import { m } from "~/i18n/messages";
 
 import { usePullRequestPreviewTarget } from "~/lib/openPullRequestLink";
 import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
 import { useProjects, useThreadShell } from "~/state/entities";
 import { linkedPullRequestDetailAtom } from "~/state/pullRequests";
 import { useDebouncedValue } from "~/state/queries";
@@ -93,8 +94,8 @@ interface ResolvedLink {
 }
 
 /**
- * The pull request an input resolves to: its title, author and state once the host answers,
- * and the bare host/repo #N line while it loads or when this environment can't read it.
+ * The pull request an input resolves to. Host and repository stay after the title loads.
+ * They stand alone while it loads, or when this environment can't read the pull request.
  */
 function LinkPullRequestPreview({
   environmentId,
@@ -128,15 +129,20 @@ function LinkPullRequestPreview({
     <div className="flex min-w-0 items-center gap-2.5 rounded-lg border px-3 py-2.5">
       <state.Icon aria-hidden className={cn("size-4 shrink-0", state.toneClassName)} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="truncate text-foreground text-sm">{preview.title}</p>
+        <p className="truncate text-foreground text-sm" dir={textDirection(preview.title)}>
+          {preview.title}
+        </p>
         <div className="flex min-w-0 items-baseline gap-1.5 text-muted-foreground text-xs">
           <span className="shrink-0 tabular-nums">#{preview.number}</span>
-          <p className="truncate">
-            <T>
-              <Var>{author}</Var> wants to merge into <Var>{preview.baseBranch}</Var>
-            </T>
-          </p>
+          <span className="min-w-0 truncate">
+            {link.host}/{link.repository}
+          </span>
         </div>
+        <p className="truncate text-muted-foreground text-xs">
+          <T>
+            <Var>{author}</Var> wants to merge into <Var>{preview.baseBranch}</Var>
+          </T>
+        </p>
       </div>
       <span className="shrink-0 text-muted-foreground text-xs">{state.label}</span>
     </div>
