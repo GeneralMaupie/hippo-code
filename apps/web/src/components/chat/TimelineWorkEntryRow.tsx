@@ -2,10 +2,8 @@ import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
 import { findRevealRef, MarkdownFindContext } from "./markdownFindContext";
 import {
-  getQuestionAnswerPreview,
-  getQuestionAnswerText,
+  getQuestionAnswerHistory,
   getQuestionTextPreview,
-  hasQuestionAnswer,
   userInputRequestQuestions,
 } from "@t3tools/client-runtime/work-log/user-input";
 import {
@@ -578,13 +576,14 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     showWarningIndicator || showDestructiveRowStyle
       ? undefined
       : (workEntry.toolIcon ?? workEntry.toolSource?.icon ?? serverIcon);
-  const answerPreview =
-    workEntry.questionAnswer && hasQuestionAnswer(workEntry.questionAnswer)
-      ? getQuestionAnswerPreview(
-          workEntry.questionAnswer,
-          userInputRequestQuestions(workEntry.structuredPayload),
-        )
-      : null;
+  const history = workEntry.questionAnswer
+    ? getQuestionAnswerHistory(
+        workEntry.questionAnswer,
+        userInputRequestQuestions(workEntry.structuredPayload),
+        m,
+      )
+    : null;
+  const answerPreview = history?.preview;
   const viewedImagePath = workEntryViewedImagePath(workEntry);
   const payload = workEntry.structuredPayload;
   const mcpSignIn =
@@ -779,11 +778,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               <span
                 className={cn(
                   "min-w-0 truncate",
-                  !expanded &&
-                    workEntry.questionAnswer &&
-                    hasQuestionAnswer(workEntry.questionAnswer)
-                    ? "text-foreground"
-                    : "text-muted-foreground",
+                  !expanded ? "text-foreground" : "text-muted-foreground",
                 )}
               >
                 {answerPreview}
@@ -866,16 +861,13 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           />
         </WorkLogDetails>
       ) : null}
-      {(expanded || findAnswer) && workEntry.questionAnswer ? (
+      {(expanded || findAnswer) && history ? (
         <div
           hidden={!expanded}
           ref={findAnswer && !expanded ? findRevealRef(toggleExpanded) : undefined}
           data-thread-find-text={findAnswer || undefined}
         >
-          <QuestionAnswerHistory
-            answer={workEntry.questionAnswer}
-            questions={userInputRequestQuestions(workEntry.structuredPayload)}
-          />
+          <QuestionAnswerHistory entries={history.entries} />
         </div>
       ) : null}
       {expanded && isReasoning ? <ReasoningTraceContent entries={[workEntry]} /> : null}
@@ -921,14 +913,12 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
 }
 
 function QuestionAnswerHistory({
-  answer,
-  questions,
+  entries,
 }: {
-  answer: import("@t3tools/contracts").UserInputAttachmentAnswerPayload;
-  questions: ReturnType<typeof userInputRequestQuestions>;
+  entries: ReturnType<typeof getQuestionAnswerHistory>["entries"];
 }) {
   const { activeThreadEnvironmentId } = use(TimelineRowCtx);
-  const attachments = Object.values(answer.attachmentsByQuestionId).flat();
+  const attachments = entries.flatMap((entry) => entry.attachments);
   const resources = attachments.map((attachment) => ({
     _tag: "attachment" as const,
     attachmentId: attachment.id,
@@ -936,54 +926,40 @@ function QuestionAnswerHistory({
   const urls = useAssetUrls(activeThreadEnvironmentId, resources);
   return (
     <div className="ms-7.5 mt-2 space-y-2" onClick={stopRowToggle}>
-      {[
-        ...new Set([
-          ...Object.keys(answer.questionTextById ?? {}),
-          ...Object.keys(answer.answers),
-          ...Object.keys(answer.attachmentsByQuestionId),
-        ]),
-      ].map((questionId) => {
-        const answerText = getQuestionAnswerText(
-          answer.answers[questionId],
-          questions?.find((question) => question.id === questionId),
-        );
-        return (
-          <div key={questionId} className="space-y-1">
-            {answer.questionTextById?.[questionId] ? (
-              <p className="whitespace-pre-wrap text-sm text-muted-foreground">
-                {answer.questionTextById[questionId]}
-              </p>
-            ) : null}
-            {answerText ? (
-              <p className="ms-3 whitespace-pre-wrap text-sm text-muted-foreground">{answerText}</p>
-            ) : null}
-            <div className="flex flex-wrap gap-2">
-              {(answer.attachmentsByQuestionId[questionId] ?? []).map((attachment) => {
-                const url = urls[attachments.indexOf(attachment)];
-                return (
-                  <a
-                    key={attachment.id}
-                    href={url ?? undefined}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sm underline"
-                  >
-                    {attachment.type === "image" && url ? (
-                      <img
-                        src={url}
-                        alt={attachment.name}
-                        className="h-20 max-w-32 rounded object-contain"
-                      />
-                    ) : (
-                      attachment.name
-                    )}
-                  </a>
-                );
-              })}
-            </div>
+      {entries.map(({ id, question, text, attachments: files }) => (
+        <div key={id} className="space-y-1">
+          {question ? (
+            <p className="whitespace-pre-wrap text-sm text-muted-foreground">{question}</p>
+          ) : null}
+          {text ? (
+            <p className="ms-3 whitespace-pre-wrap text-sm text-muted-foreground">{text}</p>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            {files.map((attachment) => {
+              const url = urls[attachments.indexOf(attachment)];
+              return (
+                <a
+                  key={attachment.id}
+                  href={url ?? undefined}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sm underline"
+                >
+                  {attachment.type === "image" && url ? (
+                    <img
+                      src={url}
+                      alt={attachment.name}
+                      className="h-20 max-w-32 rounded object-contain"
+                    />
+                  ) : (
+                    attachment.name
+                  )}
+                </a>
+              );
+            })}
           </div>
-        );
-      })}
+        </div>
+      ))}
     </div>
   );
 }
