@@ -4,6 +4,8 @@ import { filePreviewKind } from "@t3tools/shared/filePreview";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { findRevealRef } from "./markdownFindContext";
+import { projectedWorkEntry } from "../../session-logic";
+import { SimpleWorkEntryRow } from "./TimelineWorkEntryRow";
 import {
   type EnvironmentId,
   isThreadMoveMessage,
@@ -341,6 +343,21 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
 
 function UserMessageContent({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
+  const m = useMessages();
+  if (row.message.answeredQuestion) {
+    return (
+      <SimpleWorkEntryRow
+        workEntry={{
+          ...projectedWorkEntry(row.message.answeredQuestion, m),
+          createdAt: row.createdAt,
+          runId: row.message.runId,
+        }}
+        workspaceRoot={ctx.workspaceRoot}
+        groupAnchorKey={row.id}
+        searchableAnswer
+      />
+    );
+  }
   return ctx.workflowOpening?.messageId === row.message.id ? (
     <WorkflowOpeningBlock
       opening={ctx.workflowOpening}

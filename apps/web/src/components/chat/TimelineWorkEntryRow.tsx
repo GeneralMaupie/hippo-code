@@ -1,5 +1,6 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
+import { findRevealRef, MarkdownFindContext } from "./markdownFindContext";
 import {
   getQuestionAnswerPreview,
   getQuestionAnswerText,
@@ -339,6 +340,7 @@ export function ReasoningTraceContent({ entries }: { entries: ReadonlyArray<Time
 }
 
 type WorkEntryRowProps = {
+  searchableAnswer?: boolean;
   workEntry: TimelineWorkEntry;
   workspaceRoot: string | undefined;
   displayLabel?: string | undefined;
@@ -401,6 +403,7 @@ export function ViewedImagesTimelineRow({
 
 function WorkEntryLogRow(props: WorkEntryRowProps) {
   const { workEntry, workspaceRoot, displayLabel, groupAnchorKey } = props;
+  const findAnswer = props.searchableAnswer && use(MarkdownFindContext);
   const ctx = use(TimelineRowCtx);
   const serverIcon = useMcpServerIcon(workEntry.toolSource?.key);
   const gt = useGT();
@@ -863,11 +866,17 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           />
         </WorkLogDetails>
       ) : null}
-      {expanded && workEntry.questionAnswer ? (
-        <QuestionAnswerHistory
-          answer={workEntry.questionAnswer}
-          questions={userInputRequestQuestions(workEntry.structuredPayload)}
-        />
+      {(expanded || findAnswer) && workEntry.questionAnswer ? (
+        <div
+          hidden={!expanded}
+          ref={findAnswer && !expanded ? findRevealRef(toggleExpanded) : undefined}
+          data-thread-find-text={findAnswer || undefined}
+        >
+          <QuestionAnswerHistory
+            answer={workEntry.questionAnswer}
+            questions={userInputRequestQuestions(workEntry.structuredPayload)}
+          />
+        </div>
       ) : null}
       {expanded && isReasoning ? <ReasoningTraceContent entries={[workEntry]} /> : null}
       {expanded &&
