@@ -9,6 +9,7 @@ import {
 } from "@t3tools/client-runtime/state/peerLinks";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { iosThreadMenuTitle } from "@t3tools/client-runtime/mobile-thread-title";
 import { resolveProjectDisplayTitle } from "@t3tools/client-runtime/state/project-grouping";
 import {
   executeAtomQuery,
@@ -1503,6 +1504,25 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ) ?? null)
       : null;
 
+  const title = shell?.title ?? params.title;
+  // A running git action shows here, like apps/mobile's progress toast.
+  const subtitle =
+    gitMenu.busy ??
+    (syncingMessages
+      ? m(msg("Syncing messages…"))
+      : environmentLabel !== undefined
+        ? `${projectTitle} · ${environmentLabel}`
+        : projectTitle);
+  const header =
+    titleMenu && Platform.OS === "ios"
+      ? iosThreadMenuTitle(
+          title,
+          subtitle,
+          contentSides.contentWidth,
+          headerActions.length + 1 + Number(terminalMenuItems.length > 0),
+        )
+      : { title, subtitle };
+
   return (
     <ThreadInspectorPreviewContext.Provider
       value={canUseInspectorColumn ? openInspectorPreview : null}
@@ -1514,16 +1534,9 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           <NavigationBar
             minimization="automatic"
             title={{
-              text: shell?.title ?? params.title,
+              text: header.title,
+              subtitle: header.subtitle,
               ...(titleMenu ? { menu: titleMenu } : {}),
-              // A running git action shows here, like apps/mobile's progress toast.
-              subtitle:
-                gitMenu.busy ??
-                (syncingMessages
-                  ? m(msg("Syncing messages…"))
-                  : environmentLabel !== undefined
-                    ? `${projectTitle} · ${environmentLabel}`
-                    : projectTitle),
             }}
             {...(inspectorPreview !== undefined
               ? {}
