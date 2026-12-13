@@ -3940,14 +3940,21 @@ describe("OpenCodeAdapterV2", () => {
 
   it.effect("releases only unused compaction forks before the provider disconnects", () =>
     Effect.gen(function* () {
-      for (const apply of [false, true]) {
+      for (const action of ["idle", "discard", "apply"]) {
         const harness = yield* Effect.scoped(
           Effect.gen(function* () {
             const session = yield* makeBackgroundCompactionHarness("idle", {
               source: BACKGROUND_COMPACTION_SOURCE,
               copy: compactedCopy("copy", 4),
             });
-            if (apply) {
+            if (action === "discard") {
+              yield* Effect.forkChild(
+                session.runtime.discardPreparedCompaction!(session.prepared),
+                {
+                  startImmediately: true,
+                },
+              );
+            } else if (action === "apply") {
               const moved = yield* session.runtime.applyPreparedCompaction!({
                 providerThread: session.providerThread,
                 prepared: session.prepared,
@@ -3959,7 +3966,7 @@ describe("OpenCodeAdapterV2", () => {
           }),
         );
         assert.isTrue(harness.sessions.has(harness.sourceId));
-        assert.equal(harness.sessions.has(harness.copyId), apply);
+        assert.equal(harness.sessions.has(harness.copyId), action === "apply");
       }
     }).pipe(Effect.provide(layerSession)),
   );
