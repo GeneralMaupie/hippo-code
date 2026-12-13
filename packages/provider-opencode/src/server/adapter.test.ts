@@ -3772,9 +3772,9 @@ describe("OpenCodeAdapterV2", () => {
     }).pipe(Effect.provide(layerSession)),
   );
 
-  it.effect.each([false, true])(
-    "retries a failed abort on close only if the fork is unchanged (edited: %s)",
-    (edited) =>
+  it.effect.each(["unchanged", "streaming", "edited"])(
+    "retries a failed abort on close only for our own summary (%s)",
+    (outcome) =>
       Effect.gen(function* () {
         let attempts = 0;
         let sessions: Map<string, ReadonlyArray<unknown>> | undefined;
@@ -3793,12 +3793,23 @@ describe("OpenCodeAdapterV2", () => {
             onCopyAbort: (stored, id) => {
               sessions = stored;
               if (++attempts === 1) {
-                if (edited) stored.set(id, [...copy, nativeUser("new", "keep this")]);
+                if (outcome === "edited") stored.set(id, [...copy, nativeUser("new", "keep this")]);
+                if (outcome === "streaming") {
+                  stored.set(id, [
+                    ...copy.slice(0, -1),
+                    nativeAssistant("summary", [{ type: "text", text: "still writing" }], {
+                      summary: true,
+                      parentID: "copy-compaction",
+                      time: { created: 4 },
+                    }),
+                  ]);
+                }
                 throw new Error("abort failed");
               }
             },
           }).pipe(Effect.flip),
         );
+        const edited = outcome === "edited";
         assert.equal(attempts, edited ? 1 : 2);
         assert.isTrue(sessions?.has("bg-retry"));
         assert.equal(sessions?.has("bg-retry-copy"), edited);
@@ -3975,12 +3986,13 @@ describe("OpenCodeAdapterV2", () => {
 
   it.effect("releases only unused compaction forks before the provider disconnects", () =>
     Effect.gen(function* () {
-      for (const action of ["idle", "discard", "apply"]) {
+      for (const action of ["idle", "discard", "apply", "reject"]) {
         const harness = yield* Effect.scoped(
           Effect.gen(function* () {
             const session = yield* makeBackgroundCompactionHarness("idle", {
               source: BACKGROUND_COMPACTION_SOURCE,
               copy: compactedCopy("copy", 4),
+              sourceRevert: action === "reject",
             });
             if (action === "discard") {
               yield* Effect.forkChild(
@@ -3989,13 +4001,14 @@ describe("OpenCodeAdapterV2", () => {
                   startImmediately: true,
                 },
               );
-            } else if (action === "apply") {
+            } else if (action === "apply" || action === "reject") {
               const moved = yield* session.runtime.applyPreparedCompaction!({
                 providerThread: session.providerThread,
                 prepared: session.prepared,
                 modelSelection: session.modelSelection,
               });
-              assert.equal(moved?.nativeThreadRef?.nativeId, session.copyId);
+              if (action === "reject") assert.isNull(moved);
+              else assert.equal(moved?.nativeThreadRef?.nativeId, session.copyId);
             }
             return session;
           }),
