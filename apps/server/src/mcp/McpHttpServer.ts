@@ -93,6 +93,7 @@ import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
 import * as WorkflowHandlers from "./toolkits/workflow/handlers.ts";
+import { HippoBotHandlers, HippoBotToolkit } from "../hippo/mcp/HippoBotToolkit.ts";
 import * as ThreadHandlers from "./toolkits/thread/handlers.ts";
 import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
@@ -1888,6 +1889,9 @@ export const layerToolSearch = Layer.mergeAll(
   layerDeferredListing,
 ).pipe(Layer.provide(layerToolExposure));
 
+/** Bot-only Hippo factory MCP tools (hidden from non-bot threads and outside clients). */
+export const layerHippoBotToolkit = toolkitRegistration(HippoBotToolkit, HippoBotHandlers.layer);
+
 /**
  * A webhook subscription belongs to the outside client's session. Its id is the same for the
  * session's whole life, and a client signs in again rather than refreshing a token, so a new
@@ -1950,7 +1954,7 @@ export const layerMilestoneEvents = Layer.effectDiscard(
 );
 
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
+  Layer.mergeAll(layerTools, layerToolSearch, layerHippoBotToolkit, layerMilestoneEvents).pipe(
     Layer.provide(ToolFailures.layer),
   ),
 );

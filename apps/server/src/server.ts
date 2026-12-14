@@ -205,7 +205,10 @@ import * as McpOAuthHttp from "./auth/mcpOAuthHttp.ts";
 import {
   relayHookBaseUrl,
   ScheduledTaskWebhookOrigin,
+  WEBHOOK_ROUTE_PREFIX,
 } from "./scheduledTasks/ScheduledTaskService.ts";
+import { HippoHttp, layerHippoServices } from "./hippo/index.ts";
+import { readPublicWebhookBaseUrl } from "./hippo/publicUrl.ts";
 import {
   CLOUD_ENDPOINT_RUNTIME_CONFIG,
   decodeRuntimeConfig,
@@ -657,7 +660,14 @@ const layerScheduledTaskWebhookOrigin = Layer.effect(
         secrets.get(CLOUD_ENDPOINT_RUNTIME_CONFIG),
       ]).pipe(Effect.orElseSucceed(() => [Option.none(), Option.none()] as const));
       if (Option.isNone(relayUrl) || Option.isNone(tunnelConfig)) {
-        return { relayHookBaseUrl: null };
+        const publicBase = yield* readPublicWebhookBaseUrl().pipe(
+          Effect.orElseSucceed(() => Option.none<string>()),
+        );
+        return {
+          relayHookBaseUrl: Option.isSome(publicBase)
+            ? `${publicBase.value}${WEBHOOK_ROUTE_PREFIX}`
+            : null,
+        };
       }
       const config = decodeRuntimeConfig(new TextDecoder().decode(tunnelConfig.value));
       return {
@@ -993,6 +1003,7 @@ const layerMakeRoutes = Layer.mergeAll(
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
+    HippoHttp.layer,
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer,
     speechStreamRouteLayer,
@@ -1432,6 +1443,7 @@ const layerMakeServer = Layer.unwrap(
     return layerServerApplication.pipe(
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
       Layer.provideMerge(layerRuntimeServices),
+      Layer.provide(layerHippoServices),
       // One gateway for the sessions that route through it and the /mcp/up route that serves them.
       Layer.provideMerge(
         McpGateway.layer.pipe(

@@ -46,6 +46,12 @@ import { themeCommand } from "./cli/theme.ts";
 import { traceCommand } from "./cli/trace.ts";
 import { triageCommand } from "./cli/triage.ts";
 import { connectCommand, statusCommand, upCommand } from "./cli/up.ts";
+import {
+  botCommand,
+  factoryCommand,
+  hippoCommand,
+  pairingLinkCommand,
+} from "./hippo/cli/hippoCommand.ts";
 
 const layerCliRuntime = Layer.mergeAll(
   NodeServices.layer,
@@ -126,6 +132,10 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
       doctorCommand,
       policyCommand,
       triageCommand,
+      hippoCommand,
+      botCommand,
+      factoryCommand,
+      pairingLinkCommand,
       cloudEnabled ? connectCommand : connectUnavailableCommand,
     ]),
   );
