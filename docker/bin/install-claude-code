@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DATA_DIR="${HOME:-/data}"
+PREFIX="${NPM_CONFIG_PREFIX:-${DATA_DIR}/.local}"
+CLAUDE_BIN="${PREFIX}/bin/claude"
+LOG_DIR="${DATA_DIR}/.t3/userdata/logs"
+LOCK_DIR="${PREFIX}/.install-claude-code.lock"
+FORCE=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --force|-f)
+      FORCE=1
+      ;;
+    --help|-h)
+      echo "Usage: install-claude-code [--force]"
+      exit 0
+      ;;
+  esac
+done
+
+if [ "${FORCE}" -eq 0 ]; then
+  if command -v claude >/dev/null 2>&1 || [ -x "${CLAUDE_BIN}" ]; then
+    exit 0
+  fi
+fi
+
+mkdir -p "${PREFIX}/bin" "${LOG_DIR}"
+
+if ! mkdir "${LOCK_DIR}" 2>/dev/null; then
+  exit 0
+fi
+trap 'rmdir "${LOCK_DIR}" 2>/dev/null || true' EXIT
+
+echo "[install-claude-code] Installing Claude Code into ${PREFIX}..."
+
+if command -v npm >/dev/null 2>&1; then
+  if npm install --no-audit --no-fund --loglevel=error -g --prefix "${PREFIX}" @anthropic-ai/claude-code; then
+    echo "[install-claude-code] Installed @anthropic-ai/claude-code via npm."
+    exit 0
+  fi
+  echo "[install-claude-code] npm install failed; trying official Anthropic installer..." >&2
+fi
+
+if command -v curl >/dev/null 2>&1; then
+  HOME="${DATA_DIR}" curl -fsSL https://claude.ai/install.sh | bash
+  echo "[install-claude-code] Installed Claude Code via official installer."
+  exit 0
+fi
+
+echo "[install-claude-code] Unable to install Claude Code (npm and curl failed or missing)." >&2
+exit 1

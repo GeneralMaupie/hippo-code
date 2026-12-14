@@ -1,0 +1,102 @@
+services:
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      CONTAINERS: "1"
+      IMAGES: "1"
+      NETWORKS: "1"
+      VOLUMES: "1"
+      INFO: "1"
+      POST: "1"
+      AUTH: "0"
+      EXEC: "0"
+      SECRETS: "0"
+      SERVICES: "0"
+      SWARM: "0"
+    networks:
+      - hippo-mgmt
+
+  hippo-core:
+    image: ${HIPPO_IMAGE:-ghcr.io/generalmaupie/hippo-code:latest}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${HIPPO_BIND_IP:-127.0.0.1}:${HIPPO_PORT:-3773}:3773"
+    volumes:
+      - hippo_data:/data
+    environment:
+      T3CODE_HOST: "0.0.0.0"
+      T3CODE_PORT: "3773"
+      T3CODE_HOME: "/data/.t3"
+      T3CODE_TELEMETRY_ENABLED: "false"
+      PUBLIC_URL: "${PUBLIC_URL:-http://127.0.0.1:3773}"
+      HIPPO_DOCKER_PROXY_URL: "http://docker-socket-proxy:2375"
+      HIPPO_WORKER_IMAGE: "${HIPPO_WORKER_IMAGE:-ghcr.io/generalmaupie/hippo-worker:latest}"
+      HIPPO_VM_DOCKER_RUNTIME: "${HIPPO_VM_DOCKER_RUNTIME:-}"
+      HIPPO_VM_DOCKER_NETWORK: "${HIPPO_SANDBOX_NETWORK:-hippo-sandboxes}"
+      HIPPO_MAX_BUILDERS: "${HIPPO_MAX_BUILDERS:-1}"
+      HIPPO_BOT_VM_MEMORY_MB: "${HIPPO_BOT_VM_MEMORY_MB:-2048}"
+      HIPPO_BOT_VM_IDLE_STOP_MIN: "${HIPPO_BOT_VM_IDLE_STOP_MIN:-15}"
+      HIPPO_INSTALL_CLAUDE_CODE: "${HIPPO_INSTALL_CLAUDE_CODE:-true}"
+    depends_on:
+      docker-socket-proxy:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3773/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - hippo-mgmt
+      - hippo-sandboxes
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles:
+      - tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      hippo-core:
+        condition: service_healthy
+    networks:
+      - hippo-sandboxes
+
+  hippo-updater:
+    image: docker:cli
+    profiles:
+      - auto-update
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/compose:ro
+    environment:
+      HIPPO_COMPOSE_DIR: "/compose"
+      HIPPO_IMAGE: "${HIPPO_IMAGE:-ghcr.io/generalmaupie/hippo-code:latest}"
+      HIPPO_WORKER_IMAGE: "${HIPPO_WORKER_IMAGE:-ghcr.io/generalmaupie/hippo-worker:latest}"
+      HIPPO_UPDATE_INTERVAL_SEC: "${HIPPO_UPDATE_INTERVAL_SEC:-21600}"
+      COMPOSE_PROJECT_NAME: "${COMPOSE_PROJECT_NAME:-hippo-code}"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - "apk add --no-cache bash curl >/dev/null && exec bash /compose/scripts/hippo-update.sh --daemon"
+    depends_on:
+      hippo-core:
+        condition: service_healthy
+    networks:
+      - hippo-sandboxes
+
+volumes:
+  hippo_data:
+
+networks:
+  hippo-mgmt:
+    internal: true
+  hippo-sandboxes:
+    name: ${HIPPO_SANDBOX_NETWORK:-hippo-sandboxes}

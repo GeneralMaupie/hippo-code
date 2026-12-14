@@ -1,0 +1,315 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+resolve_install_dir() {
+  if [ -n "${HIPPO_SERVER_DIR:-}" ] && [ -f "${HIPPO_SERVER_DIR}/docker-compose.yml" ]; then
+    printf '%s' "${HIPPO_SERVER_DIR}"
+    return 0
+  fi
+  if [ -f "/etc/hippo-server/install-dir" ]; then
+    local dir
+    dir="$(tr -d '\r\n' < /etc/hippo-server/install-dir)"
+    if [ -n "${dir}" ] && [ -f "${dir}/docker-compose.yml" ]; then
+      printf '%s' "${dir}"
+      return 0
+    fi
+  fi
+  local user_cfg="${XDG_CONFIG_HOME:-${HOME}/.config}/hippo-server/install-dir"
+  if [ -f "${user_cfg}" ]; then
+    local dir
+    dir="$(tr -d '\r\n' < "${user_cfg}")"
+    if [ -n "${dir}" ] && [ -f "${dir}/docker-compose.yml" ]; then
+      printf '%s' "${dir}"
+      return 0
+    fi
+  fi
+  for candidate in /opt/hippo "${HOME}/.local/share/hippo-server" "$(pwd)/docker" "$(pwd)"; do
+    if [ -f "${candidate}/docker-compose.yml" ]; then
+      printf '%s' "${candidate}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+run_root() {
+  if [ "$(id -u)" -eq 0 ]; then
+    "$@"
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo "$@"
+  else
+    echo "hippo-server: root privileges required for: $*" >&2
+    return 1
+  fi
+}
+
+INSTALL_DIR="$(resolve_install_dir || true)"
+COMPOSE_FILE="${INSTALL_DIR:+${INSTALL_DIR}/docker-compose.yml}"
+ENV_FILE="${INSTALL_DIR:+${INSTALL_DIR}/.env}"
+
+load_env() {
+  if [ -n "${ENV_FILE}" ] && [ -f "${ENV_FILE}" ]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "${ENV_FILE}"
+    set +a
+  fi
+}
+
+compose() {
+  if [ -z "${INSTALL_DIR}" ] || [ ! -f "${COMPOSE_FILE}" ]; then
+    echo "hippo-server: could not locate docker-compose.yml. Set HIPPO_SERVER_DIR=<path>." >&2
+    exit 1
+  fi
+  local args=(-f "${COMPOSE_FILE}")
+  if [ -f "${ENV_FILE}" ]; then
+    args+=(--env-file "${ENV_FILE}")
+  fi
+  # Include active optional profiles if configured in .env.
+  if [ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]; then
+    args+=(--profile tunnel)
+  fi
+  if [ "${HIPPO_AUTO_UPDATE:-false}" = "true" ]; then
+    args+=(--profile auto-update)
+  fi
+  docker compose "${args[@]}" "$@"
+}
+
+usage() {
+  cat <<'EOF'
+Usage: hippo-server <command> [options]
+
+Commands:
+  status                 Show container status, healthcheck, and host settings
+  logs [service] [args]  Follow or print container logs
+  pair [--qr|--json]     Print a fresh pairing URL (and optional QR code)
+  update [--force]       Pre-backup DB, pull image, restart with rollback on failure
+  backup [--out <file>]  Create an online SQLite backup in /data/backups
+  restore [snapshot]     List snapshots or restore SQLite DB from a snapshot
+  uninstall [--purge]    Stop stack, restore systemd logind.conf.d if modified, remove files
+EOF
+}
+
+cmd="${1:-help}"
+[ "$#" -gt 0 ] && shift || true
+
+case "${cmd}" in
+  status)
+    load_env
+    echo "Install dir: ${INSTALL_DIR:-unknown}"
+    echo "Public URL:  ${PUBLIC_URL:-http://127.0.0.1:${HIPPO_PORT:-3773}}"
+    compose ps
+    port="${HIPPO_PORT:-3773}"
+    if curl -fsS "http://127.0.0.1:${port}/api/health" 2>/dev/null; then
+      echo ""
+    else
+      echo "Health: unreachable on http://127.0.0.1:${port}/api/health"
+    fi
+    if [ -f "/etc/systemd/logind.conf.d/99-hippo-server.conf" ]; then
+      echo "Laptop keep-awake: active (/etc/systemd/logind.conf.d/99-hippo-server.conf)"
+    fi
+    if [ -f "/swapfile.hippo" ]; then
+      echo "Swapfile: /swapfile.hippo present"
+    fi
+    ;;
+
+  logs)
+    load_env
+    if [ "$#" -eq 0 ]; then
+      compose logs -f --tail=100
+    else
+      compose logs "$@"
+    fi
+    ;;
+
+  pair)
+    load_env
+    url="$(compose exec -T hippo-core hippo-pairing-link "$@")"
+    printf '%s\n' "${url}"
+    if command -v qrencode >/dev/null 2>&1; then
+      case "$*" in
+        *--json*) ;;
+        *) qrencode -t ANSIUTF8 "${url}" || true ;;
+      esac
+    fi
+    ;;
+
+  update)
+    load_env
+    update_script="${INSTALL_DIR}/scripts/hippo-update.sh"
+    if [ ! -f "${update_script}" ]; then
+      echo "hippo-server: update script not found at ${update_script}" >&2
+      exit 1
+    fi
+    exec bash "${update_script}" --dir "${INSTALL_DIR}" "$@"
+    ;;
+
+  backup)
+    load_env
+    out_file=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --out|-o)
+          [ "$#" -ge 2 ] || { echo "Missing path for $1" >&2; exit 2; }
+          out_file="$2"
+          shift 2
+          ;;
+        *)
+          echo "Unknown backup option: $1" >&2
+          exit 2
+          ;;
+      esac
+    done
+    snapshot_path="$(compose exec -T hippo-core hippo-backup-db)"
+    echo "Backup created inside container: ${snapshot_path}"
+    if [ -n "${out_file}" ] && [ -n "${snapshot_path}" ]; then
+      cid="$(compose ps -q hippo-core)"
+      docker cp "${cid}:${snapshot_path}" "${out_file}"
+      echo "Copied backup to host: ${out_file}"
+    fi
+    ;;
+
+  restore)
+    load_env
+    AUTO_YES=0
+    TARGET=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --yes|-y)
+          AUTO_YES=1
+          shift
+          ;;
+        *)
+          TARGET="$1"
+          shift
+          ;;
+      esac
+    done
+
+    if [ -z "${TARGET}" ] || [ "${TARGET}" = "list" ]; then
+      echo "Available snapshots in /data/backups:"
+      compose exec -T hippo-core sh -c 'ls -1lt /data/backups/statev2-*.sqlite 2>/dev/null || echo "  (none)"'
+      exit 0
+    fi
+
+    cid="$(compose ps -q hippo-core)"
+    [ -n "${cid}" ] || { echo "hippo-core container not found" >&2; exit 1; }
+
+    container_snapshot="${TARGET}"
+    if [ -f "${TARGET}" ]; then
+      base="restore-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
+      container_snapshot="/data/backups/${base}"
+      docker cp "${TARGET}" "${cid}:${container_snapshot}"
+    elif [[ "${TARGET}" != /* ]]; then
+      container_snapshot="/data/backups/${TARGET}"
+    fi
+
+    if [ "${AUTO_YES}" -eq 0 ]; then
+      read -r -p "Restore database from ${container_snapshot} and restart hippo-core? [y/N] " reply
+      case "${reply}" in
+        y|Y|yes|YES) ;;
+        *) echo "Restore cancelled."; exit 0 ;;
+      esac
+    fi
+
+    echo "[hippo-server] Taking pre-restore safety backup..."
+    compose exec -T hippo-core hippo-backup-db || true
+
+    echo "[hippo-server] Stopping hippo-core..."
+    compose stop hippo-core
+
+    echo "[hippo-server] Restoring SQLite database..."
+    image="$(docker inspect --format='{{.Config.Image}}' "${cid}")"
+    volume_name="$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "${cid}")"
+    if [ -n "${volume_name}" ]; then
+      docker run --rm --entrypoint /bin/sh -v "${volume_name}:/data" "${image}" -c \
+        "set -e; [ -f '${container_snapshot}' ] || { echo 'Snapshot not found: ${container_snapshot}' >&2; exit 1; }; rm -f /data/.t3/userdata/statev2.sqlite-wal /data/.t3/userdata/statev2.sqlite-shm; sqlite3 /data/.t3/userdata/statev2.sqlite \".restore '${container_snapshot}'\" || cp -f '${container_snapshot}' /data/.t3/userdata/statev2.sqlite"
+    else
+      echo "hippo-server: could not determine /data volume for hippo-core" >&2
+      compose start hippo-core || true
+      exit 1
+    fi
+
+    echo "[hippo-server] Starting hippo-core..."
+    compose start hippo-core
+    echo "[hippo-server] Restore complete."
+    ;;
+
+  uninstall)
+    load_env
+    AUTO_YES=0
+    PURGE=0
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --yes|-y) AUTO_YES=1; shift ;;
+        --purge) PURGE=1; shift ;;
+        *) echo "Unknown uninstall option: $1" >&2; exit 2 ;;
+      esac
+    done
+
+    if [ "${AUTO_YES}" -eq 0 ]; then
+      prompt="Stop Hippo Code server and remove host integration"
+      [ "${PURGE}" -eq 1 ] && prompt="${prompt} AND DELETE ALL DATA VOLUMES"
+      read -r -p "${prompt}? [y/N] " reply
+      case "${reply}" in
+        y|Y|yes|YES) ;;
+        *) echo "Uninstall cancelled."; exit 0 ;;
+      esac
+    fi
+
+    if [ -n "${INSTALL_DIR}" ] && [ -f "${COMPOSE_FILE}" ]; then
+      down_args=(-f "${COMPOSE_FILE}")
+      [ -f "${ENV_FILE}" ] && down_args+=(--env-file "${ENV_FILE}")
+      down_args+=(--profile tunnel --profile auto-update down --remove-orphans)
+      [ "${PURGE}" -eq 1 ] && down_args+=(-v)
+      docker compose "${down_args[@]}" || true
+    fi
+
+    # Restore systemd logind.conf.d if modified by install/server.sh.
+    if [ -f "/etc/systemd/logind.conf.d/99-hippo-server.conf" ] || [ -f "/etc/hippo-server/logind-modified" ]; then
+      echo "[hippo-server] Restoring systemd logind configuration..."
+      run_root rm -f "/etc/systemd/logind.conf.d/99-hippo-server.conf" "/etc/hippo-server/logind-modified"
+      rmdir "/etc/systemd/logind.conf.d" 2>/dev/null || true
+      if command -v systemctl >/dev/null 2>&1; then
+        run_root systemctl reload systemd-logind 2>/dev/null \
+          || run_root systemctl kill -s HUP systemd-logind 2>/dev/null \
+          || true
+      fi
+    fi
+
+    if [ "${PURGE}" -eq 1 ] && [ -f "/etc/hippo-server/swapfile-created" ] && [ -f "/swapfile.hippo" ]; then
+      echo "[hippo-server] Removing swapfile /swapfile.hippo..."
+      run_root swapoff /swapfile.hippo 2>/dev/null || true
+      run_root rm -f /swapfile.hippo
+      if [ -f /etc/fstab ]; then
+        run_root sed -i '\|/swapfile.hippo|d' /etc/fstab || true
+      fi
+    elif [ -f "/swapfile.hippo" ]; then
+      echo "[hippo-server] Note: /swapfile.hippo remains active (pass --purge or run 'sudo swapoff /swapfile.hippo && sudo rm /swapfile.hippo' to remove)."
+    fi
+
+    if [ "${PURGE}" -eq 1 ] && [ -n "${INSTALL_DIR}" ] && [ -d "${INSTALL_DIR}" ]; then
+      rm -rf "${INSTALL_DIR}" 2>/dev/null || run_root rm -rf "${INSTALL_DIR}" || true
+    fi
+
+    if [ -d "/etc/hippo-server" ]; then
+      run_root rm -rf "/etc/hippo-server" || true
+    fi
+    rm -rf "${XDG_CONFIG_HOME:-${HOME}/.config}/hippo-server" || true
+    rm -f "${HOME}/.local/bin/hippo-server" || true
+    if [ -f "/usr/local/bin/hippo-server" ]; then
+      rm -f "/usr/local/bin/hippo-server" 2>/dev/null || run_root rm -f "/usr/local/bin/hippo-server" || true
+    fi
+    echo "[hippo-server] Uninstalled."
+    ;;
+
+  help|--help|-h)
+    usage
+    ;;
+
+  *)
+    echo "hippo-server: unknown command '${cmd}'" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

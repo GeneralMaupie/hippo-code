@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DATA_DIR="${HOME:-/data}"
+PSTACK_ROOT="${PSTACK_ROOT:-/opt/hippo/pstack}"
+PSTACK_SKILLS_DIR="${PSTACK_SKILLS_DIR:-${PSTACK_ROOT}/skills}"
+
+if [ ! -d "${PSTACK_SKILLS_DIR}" ]; then
+  exit 0
+fi
+
+TARGET_DIRS=(
+  "${DATA_DIR}/.claude/skills"
+  "${DATA_DIR}/.codex/skills"
+  "${DATA_DIR}/.config/opencode/skills"
+)
+
+for target_root in "${TARGET_DIRS[@]}"; do
+  mkdir -p "${target_root}"
+
+  # Prune dangling symlinks that belong to pstack without touching user files or links.
+  while IFS= read -r -d '' existing_link; do
+    link_dest="$(readlink "${existing_link}" 2>/dev/null || true)"
+    case "${link_dest}" in
+      "${PSTACK_ROOT}"/*)
+        if [ ! -e "${existing_link}" ]; then
+          rm -f "${existing_link}"
+        fi
+        ;;
+    esac
+  done < <(find "${target_root}" -maxdepth 1 -type l -print0 2>/dev/null)
+
+  for skill_path in "${PSTACK_SKILLS_DIR}"/*; do
+    [ -e "${skill_path}" ] || continue
+    skill_name="$(basename "${skill_path}")"
+    dest="${target_root}/${skill_name}"
+
+    if [ -L "${dest}" ]; then
+      current_target="$(readlink "${dest}" 2>/dev/null || true)"
+      case "${current_target}" in
+        "${skill_path}")
+          continue
+          ;;
+        "${PSTACK_ROOT}"/*)
+          ln -sfn "${skill_path}" "${dest}"
+          ;;
+        *)
+          # User-customized symlink pointing elsewhere: leave untouched.
+          continue
+          ;;
+      esac
+    elif [ -e "${dest}" ]; then
+      # User-customized directory or file: never overwrite.
+      continue
+    else
+      ln -s "${skill_path}" "${dest}"
+    fi
+  done
+done

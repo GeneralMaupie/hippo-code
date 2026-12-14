@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+JSON_OUTPUT=0
+SHOW_QR=0
+BASE_URL="${PUBLIC_URL:-}"
+TTL=""
+LABEL=""
+PASSTHROUGH_ARGS=()
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --json)
+      JSON_OUTPUT=1
+      PASSTHROUGH_ARGS+=("$1")
+      shift
+      ;;
+    --qr)
+      SHOW_QR=1
+      shift
+      ;;
+    --base-url)
+      [ "$#" -ge 2 ] || { echo "Missing value for --base-url" >&2; exit 2; }
+      BASE_URL="$2"
+      shift 2
+      ;;
+    --base-url=*)
+      BASE_URL="${1#--base-url=}"
+      shift
+      ;;
+    --ttl)
+      [ "$#" -ge 2 ] || { echo "Missing value for --ttl" >&2; exit 2; }
+      TTL="$2"
+      PASSTHROUGH_ARGS+=("$1" "$2")
+      shift 2
+      ;;
+    --ttl=*)
+      TTL="${1#--ttl=}"
+      PASSTHROUGH_ARGS+=("$1")
+      shift
+      ;;
+    --label)
+      [ "$#" -ge 2 ] || { echo "Missing value for --label" >&2; exit 2; }
+      LABEL="$2"
+      PASSTHROUGH_ARGS+=("$1" "$2")
+      shift 2
+      ;;
+    --label=*)
+      LABEL="${1#--label=}"
+      PASSTHROUGH_ARGS+=("$1")
+      shift
+      ;;
+    --help|-h)
+      cat <<'EOF'
+Usage: hippo-pairing-link [options]
+
+Options:
+  --base-url <url>   Public base URL (defaults to $PUBLIC_URL or http://127.0.0.1:3773)
+  --ttl <duration>   Pairing token lifetime (for example: 5m, 1h)
+  --label <label>    Optional label for the pairing link
+  --json             Emit JSON payload
+  --qr               Print terminal QR code (if qrencode is available)
+EOF
+      exit 0
+      ;;
+    *)
+      PASSTHROUGH_ARGS+=("$1")
+      shift
+      ;;
+  esac
+done
+
+HIPPO_BIN="$(command -v hippo || command -v t3 || true)"
+if [ -z "${HIPPO_BIN}" ]; then
+  echo "hippo-pairing-link: neither hippo nor t3 binary found on PATH" >&2
+  exit 1
+fi
+
+if [ -z "${BASE_URL}" ]; then
+  BASE_URL="http://127.0.0.1:${T3CODE_PORT:-3773}"
+fi
+BASE_URL="${BASE_URL%/}"
+
+# 1. Prefer native `hippo pairing-link` if available in the build.
+if "${HIPPO_BIN}" pairing-link --help >/dev/null 2>&1; then
+  exec "${HIPPO_BIN}" pairing-link "${PASSTHROUGH_ARGS[@]}"
+fi
+
+# 2. Try `hippo pair --json` if supported by this build, normalizing with PUBLIC_URL.
+if "${HIPPO_BIN}" pair --help 2>&1 | grep -q -- '--json'; then
+  pair_args=(--json)
+  [ -n "${TTL}" ] && pair_args+=(--ttl "${TTL}")
+  [ -n "${LABEL}" ] && pair_args+=(--label "${LABEL}")
+  raw_json="$("${HIPPO_BIN}" pair "${pair_args[@]}")"
+  if [ "${JSON_OUTPUT}" -eq 1 ]; then
+    printf '%s\n' "${raw_json}"
+    exit 0
+  fi
+  pair_url="$(
+    node -e '
+      const data = JSON.parse(process.argv[1]);
+      const base = process.argv[2];
+      const urlStr = data.pairingUrl || data.pairUrl || data.url;
+      if (urlStr) {
+        const u = new URL(urlStr);
+        const b = new URL(base);
+        u.protocol = b.protocol;
+        u.host = b.host;
+        console.log(u.toString());
+      } else if (data.token || data.credential) {
+        const u = new URL("/pair", base);
+        u.hash = "token=" + encodeURIComponent(data.token || data.credential);
+        console.log(u.toString());
+      }
+    ' "${raw_json}" "${BASE_URL}"
+  )"
+  printf '%s\n' "${pair_url}"
+  if [ "${SHOW_QR}" -eq 1 ] && command -v qrencode >/dev/null 2>&1; then
+    qrencode -t ANSIUTF8 "${pair_url}"
+  fi
+  exit 0
+fi
+
+# 3. Standard CLI path: `hippo auth pairing create --base-url <url> --json`.
+auth_args=(auth pairing create --base-url "${BASE_URL}" --json)
+if [ -n "${T3CODE_HOME:-}" ]; then
+  auth_args+=(--base-dir "${T3CODE_HOME}")
+fi
+if [ -n "${TTL}" ]; then
+  auth_args+=(--ttl "${TTL}")
+fi
+if [ -n "${LABEL}" ]; then
+  auth_args+=(--label "${LABEL}")
+fi
+
+raw_json="$("${HIPPO_BIN}" "${auth_args[@]}")"
+if [ "${JSON_OUTPUT}" -eq 1 ]; then
+  printf '%s\n' "${raw_json}"
+  exit 0
+fi
+
+if command -v jq >/dev/null 2>&1; then
+  pair_url="$(printf '%s' "${raw_json}" | jq -r '.pairUrl // empty')"
+else
+  pair_url="$(node -e 'const d = JSON.parse(process.argv[1]); if (d.pairUrl) console.log(d.pairUrl);' "${raw_json}")"
+fi
+
+if [ -z "${pair_url}" ]; then
+  echo "hippo-pairing-link: failed to resolve pairing URL from CLI output" >&2
+  exit 1
+fi
+
+printf '%s\n' "${pair_url}"
+if [ "${SHOW_QR}" -eq 1 ] && command -v qrencode >/dev/null 2>&1; then
+  qrencode -t ANSIUTF8 "${pair_url}"
+fi
