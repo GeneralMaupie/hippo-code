@@ -9,10 +9,11 @@
 <p align="center">Self-hosted Docker control plane and autonomous Software Factory for coding agents.</p>
 
 <p align="center">
-  <a href="#install"><strong>Install</strong></a> ·
-  <a href="#software-factory"><strong>Software Factory</strong></a> ·
-  <a href="#upstream-auto-sync"><strong>Upstream Auto-Sync</strong></a> ·
-  <a href="#telemetry--privacy"><strong>Telemetry & Privacy</strong></a> ·
+  <a href="./hippo/INSTALL_GUIDE.md"><strong>Beginner Install Guide</strong></a> ·
+  <a href="#install">Quick Install</a> ·
+  <a href="#software-factory">Software Factory</a> ·
+  <a href="#upstream-auto-sync">Upstream Auto-Sync</a> ·
+  <a href="#telemetry--privacy">Telemetry & Privacy</a> ·
   <a href="./hippo/PATCH_MAP.md">Patch Map</a> ·
   <a href="./docs/README.md">Core Docs</a>
 </p>
@@ -31,6 +32,8 @@ Hippo Code turns spare hardware (such as an old Linux laptop or home server) int
 - **Automated upstream release syncing:** Scheduled workflow checks `pingdotgg/t3code` stable tags (`^v\d+\.\d+\.\d+$`), merges clean updates automatically, or opens conflict PRs guided by [`hippo/PATCH_MAP.md`](./hippo/PATCH_MAP.md).
 
 ## Install
+
+> **New to Docker or self-hosting?** Follow the step-by-step **[Beginner Install Guide](./hippo/INSTALL_GUIDE.md)**.
 
 ### Server / Old Laptop (`install/server.sh`)
 
@@ -55,7 +58,7 @@ Common server flags:
 - `--profile auto-update`: Enable periodic container image updates via `docker/scripts/hippo-update.sh`.
 - `--dry-run --yes`: Inspect detected CPU/RAM auto-sizing (`HIPPO_MAX_BUILDERS`, `HIPPO_BOT_VM_MEMORY_MB`, `HIPPO_BOT_VM_IDLE_STOP_MIN`) without changing the host.
 
-Manage the running server with `hippo-server` (`up`, `update`, `backup`, `pairing-link`, `doctor`, `logs`).
+Manage the running server with `hippo-server` (`status`, `logs`, `pair`, `update`, `backup`, `restore`, `uninstall`).
 
 ### Client Workstation & Worker Host (`install/host.sh`, `install/host.ps1`)
 
