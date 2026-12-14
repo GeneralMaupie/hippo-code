@@ -18,7 +18,9 @@ import { cliTestFiles } from "../../scripts/lib/cli-test-files";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
+import { HIPPO_BRAND } from "../../hippo/brand/config.ts";
 import { desktopFrontendPlugin } from "./vite/desktopFrontend";
+import { hippoRebrandPlugin } from "./vite/hippoRebrand";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
@@ -381,7 +383,7 @@ function bootstrapTitlePlugin(): Plugin {
         hostedAppChannel: configuredHostedAppChannel,
         development,
       });
-      const title = formatAppDisplayName({ baseName: "T3 Code", stageLabel });
+      const title = formatAppDisplayName({ baseName: HIPPO_BRAND.appName, stageLabel });
       return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
     },
   };
@@ -429,6 +431,7 @@ export default defineConfig(({ command, mode }) => {
       // Hashes each <T> and message template before React Compiler reads the file. Builds only until generaltranslation/gt#3093: it doubles dev start, and the runtime computes the same hashes.
       { ...gtCompiler(), apply: "build" },
       react({ compiler: true }),
+      hippoRebrandPlugin(),
       tailwindPlugins(bundledDev),
       warmBundledDevPlugin(),
       bundledDev ? bundledDevStableNamesPlugin() : undefined,

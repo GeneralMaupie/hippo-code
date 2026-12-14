@@ -59,10 +59,10 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
   const windows = platform === "win32";
   if (Option.isNone(runtime)) {
     const script = windows
-      ? "irm https://t3.codes/install.ps1 | iex"
-      : "curl -fsSL https://t3.codes/install.sh | sh";
+      ? "irm https://raw.githubusercontent.com/GeneralMaupie/hippo-code/main/install/host.ps1 | iex"
+      : "curl -fsSL https://raw.githubusercontent.com/GeneralMaupie/hippo-code/main/install/host.sh | sh";
     return yield* new CliInstallError({
-      reason: `Only the standalone t3 can install itself. Use \`${script}\`, or Settings in the desktop app.`,
+      reason: `Only the standalone Hippo Code CLI can install itself. Use \`${script}\` (or /install/host.sh from your server).`,
     });
   }
   const { executable, versionsDir, runtimeDir } = runtime.value;

@@ -1,123 +1,141 @@
 <p align="center">
-  <a href="https://t3.codes">
-    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
+  <a href="https://github.com/GeneralMaupie/hippo-code">
+    <img src="./hippo/brand/assets/hippo-mark.svg" width="80" height="80" alt="Hippo Code logo" />
   </a>
 </p>
 
-<h1 align="center">T3 Code</h1>
+<h1 align="center">Hippo Code</h1>
 
-<p align="center">The open-source control plane for coding agents.</p>
-
-<p align="center">
-  <a href="https://t3.codes/download"><strong>Download</strong></a> ·
-  <a href="https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824">iOS</a> ·
-  <a href="https://play.google.com/store/apps/details?id=com.t3tools.t3code">Android</a> ·
-  <a href="https://app.t3.codes">Web</a> ·
-  <a href="./docs/README.md">Docs</a> ·
-  <a href="https://discord.gg/jn4EGJjrvv">Discord</a>
-</p>
+<p align="center">Self-hosted Docker control plane and autonomous Software Factory for coding agents.</p>
 
 <p align="center">
-  <a href="https://t3.codes">
-    <img src="./.github/readme/hero.webp" width="100%" alt="T3 Code on desktop with a finished Claude thread, next to the phone app asking to approve a command from Codex" />
-  </a>
+  <a href="#install"><strong>Install</strong></a> ·
+  <a href="#software-factory"><strong>Software Factory</strong></a> ·
+  <a href="#upstream-auto-sync"><strong>Upstream Auto-Sync</strong></a> ·
+  <a href="#telemetry--privacy"><strong>Telemetry & Privacy</strong></a> ·
+  <a href="./hippo/PATCH_MAP.md">Patch Map</a> ·
+  <a href="./docs/README.md">Core Docs</a>
 </p>
 
-T3 Code runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from your phone.
+> **Attribution & Trademark Notice ([`TRADEMARK.md`](./TRADEMARK.md))**
+> **Hippo Code** is an **unofficial fork** based on the MIT-licensed [T3 Code](https://github.com/pingdotgg/t3code) source code (`v0.1.16` pinned in [`.hippo-upstream-version`](./.hippo-upstream-version)). It is **not** affiliated with, endorsed by, or maintained by T3 Tools, Inc.
 
-It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, T3 Code can control it.
+Hippo Code turns spare hardware (such as an old Linux laptop or home server) into an always-on Docker control plane for Claude Code, Codex CLI, OpenCode, and ACP coding agents, paired with autonomous Software Factory loops inspired by Poteto ([`backnotprop/pstack`](https://github.com/backnotprop/pstack)) and GrokBot.
 
-## What you get
+## What Hippo Code adds
 
-- **Your subscriptions.** T3 Code does not resell tokens. It drives the agents you are already signed in to.
-- **Every agent in one place.** Change models in the middle of a thread. Let Claude hand a task to Codex.
-- **Desktop, web, and phone.** One server, and every client shows the same threads. There are apps for iOS and Android.
-- **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [T3 Connect](./docs/user/remote-access.md).
-- **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
-- **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
-- **Open.** Source code is MIT licensed. If you don't like something, fork it under your own branding (see [Trademarks and forks](#trademarks-and-forks)).
+- **Self-hosted Docker stack (`docker/docker-compose.yml`):** Runs `hippo-core` with a tightly scoped `docker-socket-proxy` (internal network, exec/auth/secrets disabled), optional Cloudflare Tunnel (`--profile tunnel`), and optional image auto-updater (`--profile auto-update`).
+- **Preloaded agent toolchains + `pstack` skills:** Bundles `@openai/codex`, `opencode-ai`, first-boot Claude Code setup (`install-claude-code`), and automated `pstack` skill synchronization (`sync-pstack-skills`).
+- **One-line server & host installers (`install/`):** Hardware-aware setup for old laptops/servers (`install/server.sh`) and connected client/worker machines (`install/host.sh` and `install/host.ps1` served directly by your controller at `/install/host.sh` and `/install/host.ps1`).
+- **Autonomous Software Factory (`/factory`):** Bots can own isolated Docker/SSH worker VMs (`hippo-worker`), trigger child workflows autonomously via bot-scoped MCP tools, attach Playwright/live verification evidence to PRs, and pause at fail-closed human Reviewer Guard approvals.
+- **Automated upstream release syncing:** Scheduled workflow checks `pingdotgg/t3code` stable tags (`^v\d+\.\d+\.\d+$`), merges clean updates automatically, or opens conflict PRs guided by [`hippo/PATCH_MAP.md`](./hippo/PATCH_MAP.md).
 
 ## Install
 
-### Desktop app
-
-[Download T3 Code](https://t3.codes/download) for macOS, Windows, or Linux. You can also use a package manager:
-
-| Platform       | Command                                                              |
-| -------------- | -------------------------------------------------------------------- |
-| macOS          | `brew install --cask t3-code`                                        |
-| Windows        | `winget install T3Tools.T3Code` or `scoop install extras/t3code`     |
-| Arch Linux     | `yay -S t3code-bin`                                                  |
-| Nix            | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`         |
-| Debian, Ubuntu | `.deb` from [Releases](https://github.com/pingdotgg/t3code/releases) |
-
-If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
-
-### Command line
-
-This installs the `t3` command. Run `t3` to start the server and open the web app.
+### Server / Old Laptop (`install/server.sh`)
 
 ```bash
-curl -fsSL https://t3.codes/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/GeneralMaupie/hippo-code/main/install/server.sh | bash
 ```
 
-On Windows, in PowerShell:
+If deploying from a private repository or building locally from source:
+
+```bash
+git clone https://github.com/GeneralMaupie/hippo-code.git
+cd hippo-code
+bash install/server.sh --from-source --keep-awake --create-swap
+```
+
+Common server flags:
+
+- `--keep-awake`: Configure `systemd-logind` to ignore laptop lid close and idle suspend.
+- `--create-swap`: Create a 4 GB `/swapfile.hippo` on Linux hosts with <=8 GB RAM and low swap.
+- `--public-url <url>`: Public HTTP/HTTPS origin used for WebSocket checks, pairing links, and host installer scripts.
+- `--tunnel-token <token>`: Enable the `cloudflared` Cloudflare Tunnel Compose profile automatically.
+- `--profile auto-update`: Enable periodic container image updates via `docker/scripts/hippo-update.sh`.
+- `--dry-run --yes`: Inspect detected CPU/RAM auto-sizing (`HIPPO_MAX_BUILDERS`, `HIPPO_BOT_VM_MEMORY_MB`, `HIPPO_BOT_VM_IDLE_STOP_MIN`) without changing the host.
+
+Manage the running server with `hippo-server` (`up`, `update`, `backup`, `pairing-link`, `doctor`, `logs`).
+
+### Client Workstation & Worker Host (`install/host.sh`, `install/host.ps1`)
+
+Your running controller serves ready-to-run installer scripts pre-templated with your server's `PUBLIC_URL` (also copyable from `/factory` → **Connect a Host**):
+
+```bash
+# Linux / macOS
+curl -fsSL https://your-hippo-server.example.com/install/host.sh | bash
+```
 
 ```powershell
-irm https://t3.codes/install.ps1 | iex
+# Windows (PowerShell)
+irm https://your-hippo-server.example.com/install/host.ps1 | iex
 ```
 
-To try it once without an install, run `npx t3@latest`.
+Multi-arch container images are published via [`.github/workflows/hippo-docker-release.yml`](./.github/workflows/hippo-docker-release.yml) for `linux/amd64` and `linux/arm64`:
 
-### Phone
+- `ghcr.io/generalmaupie/hippo-code`
+- `ghcr.io/generalmaupie/hippo-worker`
 
-Get the app from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code). Then follow [remote access](./docs/user/remote-access.md) to connect it to your computer.
+## Software Factory
 
-### Sign in to an agent
+Open **`/factory`** in the sidebar (or run `hippo bot` / `hippo factory` from the CLI) to manage bots, worker VMs, blueprints, live runs, and pending approvals.
 
-T3 Code needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.
+- **Shared contracts (`packages/hippo-factory`):** Effect schemas for `BotSpec`, `BotVmRecord`, `GuardDecision`, `PendingApproval`, `VerificationArtifact`, `FactoryRunSummary`, `FactoryBlueprintSummary`, and `HostConnectInfo`.
+- **Starter bots (`hippo/bots/*.yaml`):**
+  - `benny-triage.yaml` — Read-only webhook/issue intake, deduplication, and reproduction
+  - `outer-loop-architect.yaml` — Context distillation, specs, and validation contracts
+  - `inner-loop-builder.yaml` — Isolated git worktree implementation and retry loop
+  - `live-verifier.yaml` — Ephemeral end-to-end verification and screenshot/log evidence capture
+  - `adversarial-reviewer.yaml` — Distinct-model adversarial code review and CI babysitting
+  - `factory-improver.yaml` — Weekly telemetry audit and mechanical guardrail PR proposals
+- **Workflow blueprints (`hippo/blueprints/*.ts`):**
+  - `01-benny-triage.ts`
+  - `02-outer-loop-spec.ts`
+  - `03-inner-loop-build.ts`
+  - `04-live-verify.ts`
+  - `05-adversarial-review-babysit.ts`
+  - `06-factory-self-improve.ts`
+- **Hardened bot sandboxes (`apps/server/src/hippo/vm/`):** Containers drop all Linux capabilities (`CapDrop: ALL`), enable `no-new-privileges`, enforce memory/PID limits, isolate networking to `hippo-sandboxes`, and reap idle sandboxes automatically.
+- **Reviewer Guard (`apps/server/src/hippo/guard/`):** Enforces `deny > ask > allow` fail-closed policies before bots merge PRs, push protected branches, or edit hosts.
 
-[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install T3 Code](./docs/user/install.md) covers nightly builds, AppImage, WSL, and NixOS.
+## Upstream Auto-Sync
 
-## "Wait, what are you selling me?"
+- **Pinned release:** [`.hippo-upstream-version`](./.hippo-upstream-version) records the latest merged stable upstream tag (`v0.1.16`).
+- **Patch map:** [`hippo/PATCH_MAP.md`](./hippo/PATCH_MAP.md) documents every touched upstream file and how to resolve conflicts without losing Hippo branding, Software Factory hooks, or telemetry protections.
+- **Sync CLI (`scripts/hippo/sync-upstream.ts`):**
+  ```bash
+  # Check for a newer stable pingdotgg/t3code tag (ignores -nightly.* and -preview.*)
+  node scripts/hippo/sync-upstream.ts --dry-run
 
-Nothing. We built T3 Code because we wanted the best possible development experience with agents. We were inspired by existing solutions like the Codex desktop app, Conductor, Claude Desktop and Cursor Glass, but none met our bar.
+  # Merge a specific or latest stable tag into branch sync/t3code-<tag>
+  node scripts/hippo/sync-upstream.ts --tag v0.1.17
+  ```
+- **Scheduled automation ([`.github/workflows/hippo-upstream-sync.yml`](./.github/workflows/hippo-upstream-sync.yml)):** Checks upstream every 6 hours, merges cleanly via `--merge` PRs (never squashed), or opens an `upstream-sync-conflict` issue/PR when manual resolution is needed.
 
-We wanted something performant, remote-ready, and truly open. If we ever go the wrong direction, we want you to have everything you need to fork the source code and build the tool that you want, under your own name and branding.
+## Branding & Theme Seam
 
-## Documentation
+All brand configuration, generated SVG/PNG/ICO assets, CSS design tokens, and the web build rebrand plugin live outside upstream copy files:
 
-- [Install and first run](./docs/user/install.md)
-- [Remote access from a phone or another machine](./docs/user/remote-access.md)
-- [Permission modes](./docs/user/permission-modes.md)
-- [Source control](./docs/user/source-control.md)
-- [Connect outside agents over MCP](./docs/user/outside-agents.md)
-- [FAQ](./docs/user/faq.md)
+- [`hippo/brand/config.ts`](./hippo/brand/config.ts) and [`hippo/brand/assets/`](./hippo/brand/assets/)
+- [`apps/web/src/hippo/brand/HippoWordmark.tsx`](./apps/web/src/hippo/brand/HippoWordmark.tsx) and [`apps/web/src/hippo/theme/hippo-tokens.css`](./apps/web/src/hippo/theme/hippo-tokens.css)
+- [`apps/web/vite/hippoRebrand.ts`](./apps/web/vite/hippoRebrand.ts)
+- [`scripts/hippo/apply-brand-assets.ts`](./scripts/hippo/apply-brand-assets.ts) and [`scripts/hippo/verify-branding.ts`](./scripts/hippo/verify-branding.ts)
 
-[All docs](./docs/README.md) has the full list.
+## Telemetry & Privacy
 
-## Contributing
+[`apps/server/src/telemetry/AnalyticsService.ts`](./apps/server/src/telemetry/AnalyticsService.ts) disables telemetry by default (`enabledByDefault = false`), removes upstream default ingest keys, and refuses sending events to `ingest.t3.codes` or `*.t3.codes`. Telemetry is only emitted if a custom, non-`t3.codes` `T3CODE_TELEMETRY_HOST` is explicitly configured **and** `HIPPO_TELEMETRY_ENABLED=true` (or `T3CODE_TELEMETRY_ENABLED=true`) is set.
 
-We have limited review capacity. Small, focused fixes are the most likely to be merged. Features need an approved discussion first.
+## Development
 
-- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you report a bug or open a pull request.
-- Put feature requests in [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
-- Build from source with the [development runbook](./docs/operations/00_development.md#first-checkout). The [architecture overview](./docs/internals/01_architecture.md) explains how it works.
-- Get help in [Discord](https://discord.gg/jn4EGJjrvv).
+```bash
+vp install
+vp run check
+vp run --filter t3 build
+node scripts/hippo/apply-brand-assets.ts
+node scripts/hippo/verify-branding.ts
+```
 
 ## License
 
 The source code in this repository is licensed under the [MIT License](./LICENSE).
-
-## Trademarks and forks
-
-The MIT license applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, branding, or trade dress, including the **T3 Code** name, wordmark, logos, and application icons.
-
-If you fork, redistribute, or build on T3 Code's source code:
-
-- **Use your own branding.** Replace the T3 Code name, wordmark, logos, and application icons in any public fork, redistributed build, website, package, or app store listing.
-- **Be explicitly clear that your project is unofficial.** Do not use the T3 Code name, wordmark, logo, or branding in your own projects without making it unmistakably clear that your project is unofficial and not affiliated with or endorsed by T3 Tools, Inc.
-
-Using our name, wordmark, logo, or branding in a way that suggests official status or affiliation is trademark infringement and unlawful. **Any project indicating or implying that it is an official version of T3 Code when it is not will be pursued to the full extent of the law.**
-
-See [TRADEMARK.md](./TRADEMARK.md) for the full trademark and branding policy.
+Hippo Code branding assets are original to this fork; upstream T3 Code trademarks remain the property of T3 Tools, Inc. per [`TRADEMARK.md`](./TRADEMARK.md).

@@ -112,11 +112,50 @@ const verifyBuiltHtml = Effect.fn("verifyBuiltHtml")(function* (
   }
 });
 
+const verifyTextBranding = Effect.fn("verifyTextBranding")(function* (
+  filePath: string,
+  label: string,
+  requiredText: string,
+  forbiddenPatterns: ReadonlyArray<string>,
+  failures: Array<string>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  if (!(yield* fs.exists(filePath))) {
+    failures.push(`${label}: missing ${filePath}`);
+    return;
+  }
+
+  const content = yield* fs.readFileString(filePath);
+  if (!content.includes(requiredText)) {
+    failures.push(`${label}: does not contain "${requiredText}"`);
+  }
+  for (const forbidden of forbiddenPatterns) {
+    if (content.includes(forbidden)) {
+      failures.push(`${label}: still contains forbidden string "${forbidden}"`);
+    }
+  }
+});
+
 export const verifyBranding = Effect.fn("verifyBranding")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const repoRoot = yield* path.fromFileUrl(new URL("../..", import.meta.url));
   const failures: Array<string> = [];
+
+  yield* verifyTextBranding(
+    path.join(repoRoot, "README.md"),
+    "README.md",
+    HIPPO_BRAND.appName,
+    ['<h1 align="center">T3 Code</h1>', "https://t3.codes"],
+    failures,
+  );
+  yield* verifyTextBranding(
+    path.join(repoRoot, "apps/web/public/manifest.webmanifest"),
+    "apps/web/public/manifest.webmanifest",
+    HIPPO_BRAND.appName,
+    ["T3 Code"],
+    failures,
+  );
 
   const sourceAssetsDir = path.join(repoRoot, "hippo/brand/assets");
   yield* verifyAssetsInDir(sourceAssetsDir, "hippo/brand/assets", failures);
@@ -130,12 +169,26 @@ export const verifyBranding = Effect.fn("verifyBranding")(function* () {
       "apps/server/dist/client",
       failures,
     );
+    yield* verifyTextBranding(
+      path.join(serverClientDir, "manifest.webmanifest"),
+      "apps/server/dist/client/manifest.webmanifest",
+      HIPPO_BRAND.appName,
+      ["T3 Code"],
+      failures,
+    );
     yield* verifyAssetsInDir(serverClientDir, "apps/server/dist/client", failures);
   }
 
   const webDistDir = path.join(repoRoot, "apps/web/dist");
   if (yield* fs.exists(webDistDir)) {
     yield* verifyBuiltHtml(path.join(webDistDir, "index.html"), "apps/web/dist", failures);
+    yield* verifyTextBranding(
+      path.join(webDistDir, "manifest.webmanifest"),
+      "apps/web/dist/manifest.webmanifest",
+      HIPPO_BRAND.appName,
+      ["T3 Code"],
+      failures,
+    );
     yield* verifyAssetsInDir(webDistDir, "apps/web/dist", failures);
   }
 
