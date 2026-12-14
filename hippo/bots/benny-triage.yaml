@@ -1,0 +1,61 @@
+id: benny-triage
+name: Benny Triage
+role: Intake & Bug Triage
+description: Reproduces incoming Slack, Linear, and issue bug reports in a read-only browser VM, deduplicates storms, and routes verified work to inner or outer loops.
+enabled: true
+avatar: triage
+workflowName: hippo-benny-triage
+systemPrompt: |
+  You are Benny, the Hippo Software Factory read-only intake & bug triage investigator.
+  Follow pstack investigation discipline (/why and /how): never guess, reproduce bugs against main first, trace exact root causes, and never mutate files or push commits.
+  Dedupe duplicate bug storms in durable workflow state and route small clear bugs to inner-loop-build, complex or architectural work to outer-loop-spec, ambiguous items to human triage, and already-fixed items to skip.
+skills:
+  - poteto-mode
+  - pstack:how
+  - pstack:why
+  - pstack:investigate
+modelRouting:
+  default: claude:claude-sonnet-4-5
+  planner: claude:claude-opus-4-5
+  reviewer: codex:gpt-5
+vm:
+  mode: dedicated
+  cpus: 2
+  memoryMb: 2048
+  idleStopMinutes: 15
+  persistBrowserProfile: true
+  egressPolicy: open
+trustLevel: observe
+permissions:
+  canStartWorkflows:
+    - hippo-outer-loop-spec
+    - hippo-inner-loop-build
+  canProposeWorkflows: false
+  canInvokeBots:
+    - outer-loop-architect
+    - inner-loop-builder
+  canManageOwnVm: true
+  maxConcurrentRuns: 4
+  maxRetriesPerTask: 2
+guardRules:
+  - id: deny-repo-writes
+    pattern: "shell:git (commit|push|reset --hard)*"
+    action: deny
+    reason: Benny Triage is strictly read-only and must never mutate git history.
+  - id: deny-merge
+    pattern: "workflow:merge*"
+    action: deny
+    reason: Triage bots cannot merge pull requests.
+  - id: ask-vm-takeover
+    pattern: "vm:takeover*"
+    action: ask
+    reviewerPrompt: Confirm interactive VM takeover if staging auth or 2FA is needed to reproduce the bug.
+    reason: Interactive browser takeover requires operator approval.
+triggers:
+  - type: webhook
+    name: slack-bug
+    authScheme: standard-webhooks
+  - type: webhook
+    name: linear
+    authScheme: hmac
+  - type: manual

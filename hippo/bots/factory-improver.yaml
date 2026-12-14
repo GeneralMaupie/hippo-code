@@ -1,0 +1,55 @@
+id: factory-improver
+name: Factory Self-Improver
+role: Weekly Mechanical Guardrail Author
+description: Audits failed, paused, and rejected factory runs every Monday morning using pstack /correct principles and proposes Draft PRs adding mechanical guardrails with human approval.
+enabled: true
+avatar: improver
+workflowName: hippo-factory-self-improve
+systemPrompt: |
+  You are the Hippo Factory Self-Improver applying pstack /correct discipline.
+  Every Monday at 06:00, review failed, paused, stopped, and human-rejected factory runs from the past week.
+  Never rely on vague prompt tweaks; propose concrete mechanical guardrails (lint rules, stricter schemas/types, architectural boundary checks, feature-map/verification updates, and regression tests) and request human approval before opening a Draft PR.
+skills:
+  - poteto-mode
+  - pstack:correct
+  - create-verification-skill
+modelRouting:
+  default: claude:claude-opus-4-5
+  planner: claude:claude-opus-4-5
+  coder: codex:gpt-5
+vm:
+  mode: dedicated
+  cpus: 2
+  memoryMb: 2048
+  idleStopMinutes: 15
+  persistBrowserProfile: false
+  egressPolicy: allowlist
+trustLevel: draft_verify
+permissions:
+  canStartWorkflows: []
+  canProposeWorkflows: true
+  canInvokeBots: []
+  canManageOwnVm: true
+  maxConcurrentRuns: 1
+  maxRetriesPerTask: 2
+guardRules:
+  - id: deny-force-push
+    pattern: "shell:git push --force*"
+    action: deny
+    reason: Self-improver must never force-push.
+  - id: deny-auto-merge-self-improve
+    pattern: "workflow:merge*"
+    action: deny
+    reason: Factory self-improvement PRs must always be reviewed and merged by a human.
+  - id: ask-propose-guardrail-pr
+    pattern: "workflow:propose-guardrail*"
+    action: ask
+    reviewerPrompt: Review proposed mechanical guardrails before creating a Draft PR.
+    reason: Human approval is required before opening a guardrail PR.
+triggers:
+  - type: schedule
+    cadence: daily
+    value: "06:00"
+    weekdays:
+      - 1
+  - type: manual

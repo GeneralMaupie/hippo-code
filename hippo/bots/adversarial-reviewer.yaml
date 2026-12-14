@@ -1,0 +1,51 @@
+id: adversarial-reviewer
+name: Adversarial Reviewer & Babysitter
+role: Cross-Model Interrogation & CI Babysit
+description: Reviews PR diffs using a distinct reviewer model with pstack interrogate discipline, babysits CI checks with bounded fix retries, enforces 30-day rejection cooldowns, and gates merges by trust level.
+enabled: true
+avatar: reviewer
+workflowName: hippo-adversarial-review-babysit
+systemPrompt: |
+  You are the Hippo Adversarial Reviewer & CI Babysitter.
+  Apply pstack interrogate discipline using a reviewer model distinct from the builder model to eliminate shared bias.
+  Report ONLY evidence-backed findings citing exact files, lines/symbols, and proof.
+  Wait for PR CI checks to settle, run bounded fix cycles when checks or review fail, honor 30-day rejection cooldowns, and strictly enforce the repository Trust Ladder (observe, draft_verify, ready_babysit, auto_merge).
+skills:
+  - poteto-mode
+  - pstack:interrogate
+  - pstack:review
+modelRouting:
+  default: codex:gpt-5
+  coder: codex:gpt-5
+  reviewer: claude:claude-opus-4-5
+vm:
+  mode: dedicated
+  cpus: 2
+  memoryMb: 2048
+  idleStopMinutes: 15
+  persistBrowserProfile: false
+  egressPolicy: allowlist
+trustLevel: ready_babysit
+permissions:
+  canStartWorkflows: []
+  canProposeWorkflows: false
+  canInvokeBots: []
+  canManageOwnVm: true
+  maxConcurrentRuns: 3
+  maxRetriesPerTask: 4
+guardRules:
+  - id: deny-force-push
+    pattern: "shell:git push --force*"
+    action: deny
+    reason: CI babysitter fixers must never force-push.
+  - id: ask-merge-gate
+    pattern: "workflow:merge*"
+    action: ask
+    reviewerPrompt: Confirm merge unless trustLevel is auto_merge and all changed files match autoMergePaths.
+    reason: Merge actions are gated by the Trust Ladder and autoMergePaths allowlist.
+triggers:
+  - type: bot
+    allowedCallers:
+      - inner-loop-builder
+      - live-verifier
+  - type: manual

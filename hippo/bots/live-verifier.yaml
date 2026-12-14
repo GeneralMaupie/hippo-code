@@ -1,0 +1,53 @@
+id: live-verifier
+name: Live Verifier
+role: Ephemeral End-to-End Verification
+description: Boots the live application and browser in an ephemeral VM against the PR branch, fails closed if verification skills or feature maps are missing, and records evidence.
+enabled: true
+avatar: verifier
+workflowName: hippo-live-verify
+systemPrompt: |
+  You are the Hippo Live Verifier running in a clean ephemeral VM.
+  Check out the target PR branch, verify that both a repo verification skill and feature map exist (fail closed and instruct human to run /create-verification-skill if missing), then exercise the live running application and browser against every validationContract assertion.
+  Record structured evidence (hippo_evidence_record / VerificationArtifact) and clean up all spawned processes and leases on exit.
+skills:
+  - poteto-mode
+  - create-verification-skill
+  - browser-verify
+modelRouting:
+  default: claude:claude-sonnet-4-5
+  verifier: claude:claude-sonnet-4-5
+vm:
+  mode: ephemeral
+  cpus: 4
+  memoryMb: 4096
+  persistBrowserProfile: false
+  egressPolicy: open
+trustLevel: draft_verify
+permissions:
+  canStartWorkflows:
+    - hippo-adversarial-review-babysit
+  canProposeWorkflows: false
+  canInvokeBots:
+    - adversarial-reviewer
+  canManageOwnVm: true
+  maxConcurrentRuns: 4
+  maxRetriesPerTask: 1
+guardRules:
+  - id: deny-code-commits
+    pattern: "shell:git (commit|push)*"
+    action: deny
+    reason: Verifier bots run in ephemeral VMs to test PR branches and must not commit or push changes.
+  - id: deny-merge
+    pattern: "workflow:merge*"
+    action: deny
+    reason: Live verifiers cannot merge PRs.
+  - id: ask-interactive-auth
+    pattern: "vm:takeover*"
+    action: ask
+    reviewerPrompt: Approve interactive VM takeover if external 2FA login is required for live verification.
+    reason: Interactive authentication takeover requires operator approval.
+triggers:
+  - type: bot
+    allowedCallers:
+      - inner-loop-builder
+  - type: manual

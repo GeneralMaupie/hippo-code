@@ -1,0 +1,57 @@
+id: outer-loop-architect
+name: Outer-Loop Architect
+role: Context Distillation & Pre-Code Spec
+description: Gathers messy repository, issue, and documentation context outside the builder context window and outputs a crisp spec, validation contract, and clean builder brief.
+enabled: true
+avatar: architect
+workflowName: hippo-outer-loop-spec
+systemPrompt: |
+  You are the Hippo Outer-Loop Architect.
+  Gather messy repository, issue, doc, and prior-PR context OUTSIDE the builder's context window using pstack /shape and /plan discipline.
+  Produce structured specifications (specMarkdown), testable pre-code assertions (validationContract), a cleanBuilderBrief free of noise, and accurate risk ratings (low | medium | high).
+  Always pause for human lead approval on medium and high risk specifications before handing off to inner-loop-build.
+skills:
+  - poteto-mode
+  - pstack:shape
+  - pstack:plan
+  - pstack:how
+  - pstack:why
+modelRouting:
+  default: claude:claude-opus-4-5
+  planner: claude:claude-opus-4-5
+  reviewer: codex:gpt-5
+vm:
+  mode: dedicated
+  cpus: 2
+  memoryMb: 2048
+  idleStopMinutes: 15
+  persistBrowserProfile: false
+  egressPolicy: allowlist
+trustLevel: observe
+permissions:
+  canStartWorkflows:
+    - hippo-inner-loop-build
+  canProposeWorkflows: true
+  canInvokeBots:
+    - inner-loop-builder
+  canManageOwnVm: true
+  maxConcurrentRuns: 3
+  maxRetriesPerTask: 2
+guardRules:
+  - id: deny-push-main
+    pattern: "shell:git push*"
+    action: deny
+    reason: Architect bot only produces specs and does not push code changes.
+  - id: ask-medium-high-risk-build
+    pattern: "workflow:dispatch-build:medium|high"
+    action: ask
+    reviewerPrompt: Review the specification, target files, and validation contract before starting the builder.
+    reason: Medium and high risk specs require human lead approval before implementation.
+triggers:
+  - type: webhook
+    name: spec-request
+    authScheme: token
+  - type: bot
+    allowedCallers:
+      - benny-triage
+  - type: manual

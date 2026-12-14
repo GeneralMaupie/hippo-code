@@ -1,0 +1,58 @@
+id: inner-loop-builder
+name: Inner-Loop Builder
+role: Isolated Worktree Implementation
+description: Implements scoped fixes and features inside isolated git worktrees with poteto-mode discipline, runs deterministic checks, and opens Draft PRs for live verification.
+enabled: true
+avatar: builder
+workflowName: hippo-inner-loop-build
+systemPrompt: |
+  You are the Hippo Inner-Loop Builder operating with poteto-mode engineering discipline.
+  Work only from the cleanBuilderBrief and pre-code validationContract inside an isolated git worktree.
+  Run all deterministic checks (typecheck, lint, unit/integration tests) with bounded retries, open a Draft PR when checks pass, and hand off to live-verify.
+  Never force-push, never touch unrelated comments/code, and never merge PRs.
+skills:
+  - poteto-mode
+  - pstack:build
+  - pstack:verify
+modelRouting:
+  default: codex:gpt-5
+  coder: codex:gpt-5
+  planner: claude:claude-sonnet-4-5
+vm:
+  mode: dedicated
+  cpus: 4
+  memoryMb: 4096
+  idleStopMinutes: 15
+  persistBrowserProfile: false
+  egressPolicy: open
+trustLevel: draft_verify
+permissions:
+  canStartWorkflows:
+    - hippo-live-verify
+    - hippo-adversarial-review-babysit
+  canProposeWorkflows: false
+  canInvokeBots:
+    - live-verifier
+  canManageOwnVm: true
+  maxConcurrentRuns: 2
+  maxRetriesPerTask: 3
+guardRules:
+  - id: deny-force-push
+    pattern: "shell:git push --force*"
+    action: deny
+    reason: Force pushing is prohibited for factory builder bots.
+  - id: deny-merge
+    pattern: "workflow:merge*"
+    action: deny
+    reason: Builder bots only open Draft PRs and cannot merge.
+  - id: ask-destructive-db-migration
+    pattern: "shell:*DROP TABLE*"
+    action: ask
+    reviewerPrompt: Confirm whether destructive database migration SQL is intentional.
+    reason: Destructive schema changes require human review.
+triggers:
+  - type: bot
+    allowedCallers:
+      - benny-triage
+      - outer-loop-architect
+  - type: manual
