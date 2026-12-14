@@ -2873,3 +2873,5 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+@import "./hippo/theme/hippo-tokens.css";

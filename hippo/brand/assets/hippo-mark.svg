@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="hippo-bg" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E293B" />
+      <stop offset="100%" stop-color="#0B1120" />
+    </linearGradient>
+    <linearGradient id="hippo-head" x1="256" y1="120" x2="256" y2="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#818CF8" />
+      <stop offset="100%" stop-color="#6366F1" />
+    </linearGradient>
+    <linearGradient id="hippo-snout" x1="256" y1="244" x2="256" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0E7FF" />
+      <stop offset="100%" stop-color="#C7D2FE" />
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#hippo-bg)" stroke="#334155" stroke-width="12" />
+  <circle cx="164" cy="146" r="42" fill="#6366F1" />
+  <circle cx="348" cy="146" r="42" fill="#6366F1" />
+  <circle cx="164" cy="146" r="22" fill="#A5B4FC" />
+  <circle cx="348" cy="146" r="22" fill="#A5B4FC" />
+  <rect x="132" y="138" width="248" height="190" rx="92" fill="url(#hippo-head)" />
+  <circle cx="196" cy="212" r="18" fill="#0F172A" />
+  <circle cx="316" cy="212" r="18" fill="#0F172A" />
+  <circle cx="202" cy="206" r="6" fill="#FFFFFF" />
+  <circle cx="322" cy="206" r="6" fill="#FFFFFF" />
+  <rect x="104" y="246" width="304" height="156" rx="76" fill="url(#hippo-snout)" />
+  <ellipse cx="194" cy="316" rx="20" ry="26" fill="#1E1B4B" />
+  <ellipse cx="318" cy="316" rx="20" ry="26" fill="#1E1B4B" />
+</svg>

@@ -1,0 +1,28 @@
+/* Hippo Code CSS design-token extension seam.
+   Declared in its own @layer so future Hippo UI themes can override tokens
+   cleanly without fighting upstream Tailwind utility specificity. */
+@layer hippo-theme {
+  :root {
+    --hippo-brand-accent: oklch(0.585 0.233 277.117);
+    --hippo-brand-accent-foreground: oklch(0.985 0.004 277);
+    --hippo-brand-accent-soft: color-mix(in oklch, var(--hippo-brand-accent) 12%, transparent);
+    --hippo-surface-elevated: var(--card, #ffffff);
+    --hippo-border-subtle: var(--border, rgb(0 0 0 / 10%));
+    --hippo-radius-card: 0.75rem;
+    --hippo-radius-control: var(--control-radius, 0.5rem);
+
+    /* Software Factory status semantics */
+    --hippo-status-running: var(--info, oklch(0.62 0.19 255));
+    --hippo-status-approval: var(--warning, oklch(0.75 0.16 75));
+    --hippo-status-verified: var(--success, oklch(0.65 0.17 150));
+    --hippo-status-blocked: var(--destructive, oklch(0.62 0.22 25));
+  }
+
+  html.dark {
+    --hippo-brand-accent: oklch(0.673 0.182 276.935);
+    --hippo-brand-accent-foreground: oklch(0.145 0.02 277);
+    --hippo-brand-accent-soft: color-mix(in oklch, var(--hippo-brand-accent) 18%, transparent);
+    --hippo-surface-elevated: var(--card, #141824);
+    --hippo-border-subtle: var(--border, rgb(255 255 255 / 12%));
+  }
+}

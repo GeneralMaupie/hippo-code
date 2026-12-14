@@ -1,0 +1,151 @@
+name: Hippo Upstream Sync
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      target_tag:
+        description: "Optional upstream t3code release tag (e.g. v0.1.17). Leave empty for highest stable tag."
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: hippo-upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync upstream t3code
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        env:
+          VP_DOWNLOAD_TIMEOUT: "120"
+        with:
+          node-version-file: package.json
+          run-install: false
+
+      - name: Install dependencies
+        run: vp install
+
+      - name: Run upstream sync
+        id: sync
+        shell: bash
+        env:
+          TARGET_TAG: ${{ inputs.target_tag }}
+        run: |
+          git config user.name "hippo-sync-bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          REPORT_DIR="${RUNNER_TEMP}/hippo-sync"
+          mkdir -p "${REPORT_DIR}"
+
+          args=(--report-dir "${REPORT_DIR}" --abort-on-conflict)
+          if [[ -n "${TARGET_TAG}" ]]; then
+            args+=(--tag "${TARGET_TAG}")
+          fi
+
+          set +e
+          node scripts/hippo/sync-upstream.ts "${args[@]}" > "${REPORT_DIR}/summary.json"
+          sync_exit=$?
+          set -e
+
+          cat "${REPORT_DIR}/summary.json"
+          if [[ "${sync_exit}" -ne 0 && "${sync_exit}" -ne 2 ]]; then
+            exit "${sync_exit}"
+          fi
+
+          {
+            echo "status=$(jq -r '.status' "${REPORT_DIR}/summary.json")"
+            echo "target_tag=$(jq -r '.targetTag' "${REPORT_DIR}/summary.json")"
+            echo "current_version=$(jq -r '.currentVersion' "${REPORT_DIR}/summary.json")"
+            echo "branch=$(jq -r '.branchName' "${REPORT_DIR}/summary.json")"
+            echo "report_json=${REPORT_DIR}/conflict-report.json"
+            echo "report_md=${REPORT_DIR}/conflict-report.md"
+            echo "summary_json=${REPORT_DIR}/summary.json"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Open PR and enable merge auto-merge on clean merge
+        if: steps.sync.outputs.status == 'merged'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.sync.outputs.branch }}
+          TARGET_TAG: ${{ steps.sync.outputs.target_tag }}
+          CURRENT_VERSION: ${{ steps.sync.outputs.current_version }}
+        run: |
+          gh label create upstream-sync \
+            --color 0E8A16 \
+            --description "Automated upstream t3code stable release sync" \
+            --force || true
+
+          git push --force-with-lease -u origin "${BRANCH}"
+
+          EXISTING_PR="$(gh pr list --head "${BRANCH}" --state open --json url --jq '.[0].url // ""')"
+          if [[ -z "${EXISTING_PR}" ]]; then
+            PR_BODY="$(printf 'Automated upstream sync from `pingdotgg/t3code` `%s` to `%s`.\n\n- Merged `%s` cleanly with `git merge --no-edit %s` (preserving merge history).\n- Updated `.hippo-upstream-version` to `%s`.\n- Reference: [hippo/PATCH_MAP.md](hippo/PATCH_MAP.md).\n' \
+              "${CURRENT_VERSION}" "${TARGET_TAG}" "${TARGET_TAG}" "${TARGET_TAG}" "${TARGET_TAG}")"
+            PR_URL="$(gh pr create \
+              --base main \
+              --head "${BRANCH}" \
+              --title "chore(sync): merge upstream ${TARGET_TAG}" \
+              --body "${PR_BODY}" \
+              --label "upstream-sync")"
+          else
+            PR_URL="${EXISTING_PR}"
+            gh pr edit "${PR_URL}" --add-label "upstream-sync"
+          fi
+
+          gh pr merge "${PR_URL}" --auto --merge || \
+            echo "::warning::Could not enable auto-merge --merge on ${PR_URL}; verify repository settings."
+
+      - name: Report conflict issue and webhook on merge conflict
+        if: steps.sync.outputs.status == 'conflict'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_TAG: ${{ steps.sync.outputs.target_tag }}
+          REPORT_MD: ${{ steps.sync.outputs.report_md }}
+          REPORT_JSON: ${{ steps.sync.outputs.report_json }}
+          WEBHOOK_URL: ${{ secrets.HIPPO_SYNC_WEBHOOK_URL }}
+        run: |
+          gh label create upstream-sync-conflict \
+            --color D93F0B \
+            --description "Upstream t3code merge conflict requiring manual resolution" \
+            --force || true
+
+          EXISTING_ISSUE="$(gh issue list \
+            --state open \
+            --label upstream-sync-conflict \
+            --search "${TARGET_TAG} in:title" \
+            --json number \
+            --jq '.[0].number // ""')"
+
+          if [[ -n "${EXISTING_ISSUE}" ]]; then
+            gh issue edit "${EXISTING_ISSUE}" --body-file "${REPORT_MD}"
+          else
+            gh issue create \
+              --title "chore(sync): merge conflict with upstream ${TARGET_TAG}" \
+              --body-file "${REPORT_MD}" \
+              --label "upstream-sync-conflict"
+          fi
+
+          if [[ -n "${WEBHOOK_URL}" ]]; then
+            curl -fsSL -X POST \
+              -H "Content-Type: application/json" \
+              --data-binary @"${REPORT_JSON}" \
+              "${WEBHOOK_URL}"
+          fi
